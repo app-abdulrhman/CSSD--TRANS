@@ -1,0 +1,1510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sterilization Requests Program</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f4f7f9;
+        }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-8px); }
+            40%, 80% { transform: translateX(8px); }
+        }
+        .shake-anim {
+            animation: shake 0.4s ease-in-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .fade-in {
+            animation: fadeIn 0.25s ease-out forwards;
+        }
+        /* Custom Scrollbar */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 8px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 9999px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+            background: #0d9488;
+        }
+        input[type=number]::-webkit-inner-spin-button,
+        input[type=number]::-webkit-outer-spin-button {
+            -webkit-appearance: none;
+            margin: 0;
+        }
+        input[type=number] {
+            -moz-appearance: textfield;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-4 sm:p-6 text-gray-800 select-none">
+
+    <!-- Top Status / Toast Banner -->
+    <div id="toastBanner" class="fixed top-5 left-1/2 -translate-x-1/2 z-50 hidden items-center gap-2.5 px-5 py-3 rounded-2xl shadow-xl text-sm font-semibold transition-all duration-300">
+        <span id="toastIcon"></span>
+        <span id="toastMessage"></span>
+    </div>
+
+    <!-- Full-Screen Submitting / Loading Overlay -->
+    <div id="sendingLoadingOverlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-gray-900/50 backdrop-blur-xs p-4">
+        <div class="bg-white rounded-3xl shadow-2xl border border-gray-100 px-8 py-7 flex flex-col items-center text-center max-w-xs w-full fade-in">
+            <div class="w-14 h-14 rounded-2xl bg-teal-50 border border-teal-100 flex items-center justify-center mb-4">
+                <svg class="w-8 h-8 text-teal-600 animate-spin" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+            </div>
+            <h3 class="text-base font-extrabold text-gray-900">جاري إرسال الطلب...</h3>
+            <p class="text-xs font-semibold text-gray-500 mt-1" dir="ltr">Sending sterilization request...</p>
+        </div>
+    </div>
+
+    <!-- ==================== 1. LOGIN VIEW ==================== -->
+    <main id="loginView" class="w-full max-w-md bg-white rounded-3xl shadow-xl border border-gray-100 p-7 sm:p-9 fade-in">
+        <div class="flex flex-col items-center text-center mb-7">
+            <div class="w-16 h-16 rounded-2xl bg-teal-50 border border-teal-100 flex items-center justify-center mb-4 shadow-xs">
+                <svg class="w-8 h-8 text-teal-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+                </svg>
+            </div>
+            <h1 class="text-xl sm:text-2xl font-extrabold text-gray-900 tracking-tight">Sterilization Requests</h1>
+            <p class="text-xs sm:text-sm text-gray-500 mt-1">Enter your 4-digit staff PIN to continue</p>
+        </div>
+
+        <!-- PIN Dots Indicator -->
+        <div id="pinDotsContainer" class="flex items-center justify-center gap-4 mb-6">
+            <div class="pin-dot w-4 h-4 rounded-full border-2 border-gray-300 bg-transparent transition-all duration-200"></div>
+            <div class="pin-dot w-4 h-4 rounded-full border-2 border-gray-300 bg-transparent transition-all duration-200"></div>
+            <div class="pin-dot w-4 h-4 rounded-full border-2 border-gray-300 bg-transparent transition-all duration-200"></div>
+            <div class="pin-dot w-4 h-4 rounded-full border-2 border-gray-300 bg-transparent transition-all duration-200"></div>
+        </div>
+
+        <!-- Error Message Box -->
+        <div id="loginErrorBox" class="hidden mb-5 px-4 py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-600 text-xs sm:text-sm font-medium text-center">
+            Invalid PIN code. Please try again.
+        </div>
+
+        <!-- Numeric Keypad -->
+        <div class="grid grid-cols-3 gap-3 sm:gap-3.5" dir="ltr">
+            <button type="button" data-num="1" class="num-btn h-14 sm:h-16 rounded-2xl bg-gray-50 hover:bg-teal-50 active:scale-95 border border-gray-200/80 text-xl font-bold text-gray-800 hover:text-teal-700 hover:border-teal-200 transition-all shadow-2xs">1</button>
+            <button type="button" data-num="2" class="num-btn h-14 sm:h-16 rounded-2xl bg-gray-50 hover:bg-teal-50 active:scale-95 border border-gray-200/80 text-xl font-bold text-gray-800 hover:text-teal-700 hover:border-teal-200 transition-all shadow-2xs">2</button>
+            <button type="button" data-num="3" class="num-btn h-14 sm:h-16 rounded-2xl bg-gray-50 hover:bg-teal-50 active:scale-95 border border-gray-200/80 text-xl font-bold text-gray-800 hover:text-teal-700 hover:border-teal-200 transition-all shadow-2xs">3</button>
+
+            <button type="button" data-num="4" class="num-btn h-14 sm:h-16 rounded-2xl bg-gray-50 hover:bg-teal-50 active:scale-95 border border-gray-200/80 text-xl font-bold text-gray-800 hover:text-teal-700 hover:border-teal-200 transition-all shadow-2xs">4</button>
+            <button type="button" data-num="5" class="num-btn h-14 sm:h-16 rounded-2xl bg-gray-50 hover:bg-teal-50 active:scale-95 border border-gray-200/80 text-xl font-bold text-gray-800 hover:text-teal-700 hover:border-teal-200 transition-all shadow-2xs">5</button>
+            <button type="button" data-num="6" class="num-btn h-14 sm:h-16 rounded-2xl bg-gray-50 hover:bg-teal-50 active:scale-95 border border-gray-200/80 text-xl font-bold text-gray-800 hover:text-teal-700 hover:border-teal-200 transition-all shadow-2xs">6</button>
+
+            <button type="button" data-num="7" class="num-btn h-14 sm:h-16 rounded-2xl bg-gray-50 hover:bg-teal-50 active:scale-95 border border-gray-200/80 text-xl font-bold text-gray-800 hover:text-teal-700 hover:border-teal-200 transition-all shadow-2xs">7</button>
+            <button type="button" data-num="8" class="num-btn h-14 sm:h-16 rounded-2xl bg-gray-50 hover:bg-teal-50 active:scale-95 border border-gray-200/80 text-xl font-bold text-gray-800 hover:text-teal-700 hover:border-teal-200 transition-all shadow-2xs">8</button>
+            <button type="button" data-num="9" class="num-btn h-14 sm:h-16 rounded-2xl bg-gray-50 hover:bg-teal-50 active:scale-95 border border-gray-200/80 text-xl font-bold text-gray-800 hover:text-teal-700 hover:border-teal-200 transition-all shadow-2xs">9</button>
+
+            <button type="button" id="clearPinBtn" class="h-14 sm:h-16 rounded-2xl bg-rose-50 hover:bg-rose-100 active:scale-95 border border-rose-200/70 text-xs sm:text-sm font-bold text-rose-600 transition-all">Clear</button>
+            <button type="button" data-num="0" class="num-btn h-14 sm:h-16 rounded-2xl bg-gray-50 hover:bg-teal-50 active:scale-95 border border-gray-200/80 text-xl font-bold text-gray-800 hover:text-teal-700 hover:border-teal-200 transition-all shadow-2xs">0</button>
+            <button type="button" id="backspacePinBtn" class="h-14 sm:h-16 rounded-2xl bg-gray-100 hover:bg-gray-200 active:scale-95 border border-gray-200 text-gray-700 flex items-center justify-center transition-all" aria-label="Backspace">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2M3 12l6.414 6.414a2 2 0 001.414.586H19a2 2 0 002-2V7a2 2 0 00-2-2h-8.172a2 2 0 00-1.414.586L3 12z"/>
+                </svg>
+            </button>
+        </div>
+
+        <div class="mt-6 pt-4 border-t border-gray-100 flex items-center justify-between text-xs text-gray-400">
+            <span id="dbStatusText" class="flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse" id="dbStatusDot"></span>
+                Connecting to database...
+            </span>
+            <span id="riyadhClockDisplay" class="font-medium text-gray-500"></span>
+        </div>
+    </main>
+
+    <!-- ==================== 2. REQUEST PAGE (SECTIONS C1 - C9) ==================== -->
+    <section id="requestPageView" class="hidden w-full max-w-4xl fade-in">
+        <!-- Top Bar -->
+        <div class="bg-white rounded-3xl shadow-sm border border-gray-100 p-5 sm:p-6 mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div class="flex items-center gap-3.5">
+                <div class="w-12 h-12 rounded-2xl bg-teal-600 text-white flex items-center justify-center font-bold text-lg shadow-sm">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/>
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h2 class="text-lg sm:text-xl font-extrabold text-gray-900">Request Page</h2>
+                        <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-teal-50 text-teal-700 border border-teal-100">Sections</span>
+                    </div>
+                    <p class="text-xs sm:text-sm text-gray-500 mt-0.5">Welcome, <span id="requestUserName" class="font-semibold text-gray-800">Staff</span></p>
+                </div>
+            </div>
+
+            <button type="button" class="logout-trigger w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-rose-50 text-gray-700 hover:text-rose-600 font-semibold text-sm flex items-center justify-center gap-2 transition-all border border-transparent hover:border-rose-200">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
+                </svg>
+                Logout
+            </button>
+        </div>
+
+        <!-- Sections Grid C1 to C9 -->
+        <div class="bg-white rounded-3xl shadow-sm border border-gray-100 p-6 sm:p-8">
+            <div class="mb-6">
+                <h3 class="text-base sm:text-lg font-bold text-gray-900">Select Section</h3>
+                <p class="text-xs sm:text-sm text-gray-500 mt-1">Choose a section (C1 – C9) to create a sterilization request</p>
+            </div>
+
+            <div id="sectionsGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-4 sm:gap-5" dir="ltr">
+                <!-- Buttons C1 - C9 rendered dynamically -->
+            </div>
+        </div>
+    </section>
+
+    <!-- ==================== 2B. SECTION REQUEST PAGE (request-C1 .. request-C9) ==================== -->
+    <section id="sectionDetailView" class="hidden w-full max-w-3xl fade-in">
+        <div class="bg-white rounded-3xl shadow-sm border border-gray-100 p-5 sm:p-6 mb-5 flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <button type="button" id="backToSectionsBtn" class="p-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 transition-all" aria-label="Back">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
+                    </svg>
+                </button>
+                <div>
+                    <h2 id="sectionPageTitle" class="text-lg sm:text-xl font-extrabold text-teal-700 tracking-tight" dir="ltr">request-C1</h2>
+                    <p class="text-xs text-gray-500">Staff: <span id="sectionDetailUserName" class="font-semibold text-gray-700"></span></p>
+                </div>
+            </div>
+
+            <button type="button" class="logout-trigger px-4 py-2 rounded-xl bg-gray-100 hover:bg-rose-50 text-gray-700 hover:text-rose-600 font-semibold text-xs sm:text-sm transition-all">
+                Logout
+            </button>
+        </div>
+
+        <!-- Step 1: Scrollable Instruments Selection Box + Next Button -->
+        <div id="stepSelectInstrumentsBox" class="bg-white rounded-3xl shadow-sm border border-gray-100 p-5 sm:p-7">
+            <div class="flex items-center justify-between mb-4">
+                <div>
+                    <h3 class="text-base sm:text-lg font-extrabold text-gray-900">Select Instruments</h3>
+                    <p class="text-xs text-gray-500 mt-0.5">Scroll up and down to select as many items as you need</p>
+                </div>
+                <span id="selectedCountBadge" class="px-3 py-1.5 rounded-xl bg-teal-50 text-teal-700 border border-teal-200 text-xs font-extrabold">
+                    Selected: 0
+                </span>
+            </div>
+
+            <!-- Scrollable Box Container -->
+            <div id="instrumentsScrollBox" class="w-full h-80 sm:h-96 overflow-y-auto custom-scrollbar rounded-2xl border-2 border-gray-200 bg-[#f8fafc] p-3 sm:p-4 space-y-2.5">
+                <!-- Instrument selectable items rendered here -->
+            </div>
+
+            <!-- Next Button at Bottom -->
+            <div class="mt-5 pt-4 border-t border-gray-100">
+                <button type="button" id="nextStepBtn" class="w-full py-3.5 px-6 rounded-2xl bg-teal-600 hover:bg-teal-700 active:scale-[0.99] text-white font-bold text-base shadow-md transition-all flex items-center justify-center gap-2">
+                    <span>Next</span>
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Step 2: Selected Instruments Quantities View -->
+        <div id="stepQuantitiesBox" class="hidden bg-white rounded-3xl shadow-sm border border-gray-100 p-5 sm:p-7 fade-in">
+            <div class="flex items-center justify-between mb-4">
+                <div>
+                    <h3 class="text-base sm:text-lg font-extrabold text-gray-900">Specify Quantities</h3>
+                    <p class="text-xs text-gray-500 mt-0.5">Set the required count for each selected instrument (minimum 1)</p>
+                </div>
+                <button type="button" id="backToSelectionStepBtn" class="px-3.5 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-700 font-bold text-xs sm:text-sm transition-all flex items-center gap-1.5">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"/>
+                    </svg>
+                    Edit Items
+                </button>
+            </div>
+
+            <!-- Selected Instruments with Numeric Counter -->
+            <div id="selectedQuantitiesList" class="w-full max-h-96 overflow-y-auto custom-scrollbar rounded-2xl border-2 border-gray-200 bg-[#f8fafc] p-3 sm:p-4 space-y-3">
+                <!-- Selected items with - [1] + counters rendered here -->
+            </div>
+
+            <!-- Submit Request Button -->
+            <div class="mt-5 pt-4 border-t border-gray-100">
+                <button type="button" id="submitRequestBtn" class="w-full py-3.5 px-6 rounded-2xl bg-teal-600 hover:bg-teal-700 disabled:opacity-70 disabled:cursor-not-allowed active:scale-[0.99] text-white font-bold text-base shadow-md transition-all flex items-center justify-center gap-2.5">
+                    <svg id="submitRequestIcon" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+                    </svg>
+                    <svg id="submitRequestSpinner" class="hidden w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                    </svg>
+                    <span id="submitRequestBtnText">إرسال الطلب • Submit Request</span>
+                </button>
+            </div>
+        </div>
+    </section>
+
+    <!-- ==================== 3. CONTROL VIEW (SPECIAL PERMISSION) ==================== -->
+    <section id="controlPageView" class="hidden w-full max-w-6xl fade-in">
+        <!-- Header -->
+        <div class="bg-white rounded-3xl shadow-sm border border-gray-100 p-5 sm:p-6 mb-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div class="flex items-center gap-3.5">
+                <div class="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-sm">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/>
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h2 class="text-lg sm:text-xl font-extrabold text-gray-900">Control</h2>
+                        <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-100 flex items-center gap-1.5" dir="ltr">
+                            <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
+                            Live Sync 0.25s
+                        </span>
+                    </div>
+                    <p class="text-xs sm:text-sm text-gray-500 mt-0.5">Operator: <span id="controlUserName" class="font-semibold text-gray-800">Staff</span></p>
+                </div>
+            </div>
+
+            <button type="button" class="logout-trigger w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-rose-50 text-gray-700 hover:text-rose-600 font-semibold text-sm flex items-center justify-center gap-2 transition-all border border-transparent hover:border-rose-200">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
+                </svg>
+                Logout
+            </button>
+        </div>
+
+        <!-- Filters & Live Counters Bar -->
+        <div class="bg-white rounded-3xl shadow-sm border border-gray-100 p-4 sm:p-5 mb-5 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+            <!-- Status Filter Pills -->
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" data-status-filter="all" class="control-filter-btn px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs sm:text-sm font-bold transition-all">
+                    All (<span id="countAll" dir="ltr">0</span>)
+                </button>
+                <button type="button" data-status-filter="pending" class="control-filter-btn px-4 py-2 rounded-xl bg-gray-100 text-gray-700 hover:bg-amber-50 hover:text-amber-700 text-xs sm:text-sm font-bold transition-all">
+                    Pending (<span id="countPending" dir="ltr">0</span>)
+                </button>
+                <button type="button" data-status-filter="in_progress" class="control-filter-btn px-4 py-2 rounded-xl bg-gray-100 text-gray-700 hover:bg-blue-50 hover:text-blue-700 text-xs sm:text-sm font-bold transition-all">
+                    In Progress (<span id="countInProgress" dir="ltr">0</span>)
+                </button>
+                <button type="button" data-status-filter="completed" class="control-filter-btn px-4 py-2 rounded-xl bg-gray-100 text-gray-700 hover:bg-emerald-50 hover:text-emerald-700 text-xs sm:text-sm font-bold transition-all">
+                    Completed (<span id="countCompleted" dir="ltr">0</span>)
+                </button>
+            </div>
+
+            <!-- Section Dropdown Filter -->
+            <div class="flex items-center gap-2">
+                <label for="controlSectionFilter" class="text-xs font-bold text-gray-500 whitespace-nowrap">Section:</label>
+                <select id="controlSectionFilter" class="w-full md:w-36 px-3.5 py-2 rounded-xl border border-gray-200 bg-gray-50 text-xs sm:text-sm font-bold text-gray-800 outline-none focus:border-indigo-500" dir="ltr">
+                    <option value="ALL">All (C1-C9)</option>
+                    <option value="C1">C1</option>
+                    <option value="C2">C2</option>
+                    <option value="C3">C3</option>
+                    <option value="C4">C4</option>
+                    <option value="C5">C5</option>
+                    <option value="C6">C6</option>
+                    <option value="C7">C7</option>
+                    <option value="C8">C8</option>
+                    <option value="C9">C9</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- Horizontal Requests Rows List -->
+        <div id="controlRequestsList" class="flex flex-col gap-3.5">
+            <!-- Incoming requests rendered horizontally in real-time -->
+        </div>
+    </section>
+
+    <!-- ==================== REQUEST FULL DETAILS MODAL ==================== -->
+    <div id="requestDetailsModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-gray-900/60 backdrop-blur-xs p-4">
+        <div class="bg-white w-full max-w-2xl rounded-3xl shadow-2xl border border-gray-100 overflow-hidden fade-in flex flex-col max-h-[90vh]">
+            <!-- Modal Header -->
+            <div class="p-5 sm:p-6 border-b border-gray-100 flex items-center justify-between bg-[#f8fafc]">
+                <div class="flex items-center gap-2.5 flex-wrap">
+                    <span id="detailModalNumber" class="px-3.5 py-1.5 rounded-xl bg-gray-900 text-white font-black text-base tracking-wide" dir="ltr">#1</span>
+                    <span id="detailModalSection" class="px-3.5 py-1.5 rounded-xl bg-teal-600 text-white font-black text-base" dir="ltr">C1</span>
+                    <span id="detailModalNewBadge" class="hidden px-2.5 py-1 rounded-full bg-rose-500 text-white text-xs font-black tracking-wider uppercase animate-pulse" dir="ltr">NEW</span>
+                    <div id="detailModalStatusBadge"></div>
+                </div>
+                <button type="button" id="closeRequestDetailsBtn" class="w-9 h-9 rounded-xl bg-white hover:bg-gray-100 border border-gray-200 text-gray-600 flex items-center justify-center transition-all" aria-label="Close">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Modal Body (Scrollable) -->
+            <div class="p-5 sm:p-6 overflow-y-auto custom-scrollbar space-y-5">
+                <!-- Metadata Grid -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 bg-[#f8fafc] p-4 rounded-2xl border border-gray-100">
+                    <div>
+                        <p class="text-[11px] font-bold text-gray-400 uppercase">Requested By</p>
+                        <p id="detailModalRequestedBy" class="text-sm font-extrabold text-gray-900 mt-0.5">-</p>
+                    </div>
+                    <div>
+                        <p class="text-[11px] font-bold text-gray-400 uppercase">Request Time (Riyadh)</p>
+                        <p id="detailModalTime" class="text-sm font-bold text-gray-800 mt-0.5" dir="ltr">-</p>
+                    </div>
+                    <div id="detailModalHandledRow" class="hidden sm:col-span-2 pt-2 border-t border-gray-200/70">
+                        <p class="text-[11px] font-bold text-gray-400 uppercase">Handled By / Last Update</p>
+                        <p id="detailModalHandledBy" class="text-sm font-bold text-indigo-700 mt-0.5">-</p>
+                    </div>
+                </div>
+
+                <!-- Full Instruments & Quantities Table -->
+                <div>
+                    <div class="flex items-center justify-between mb-2.5">
+                        <h4 class="text-sm font-extrabold text-gray-900">Requested Instruments</h4>
+                        <span id="detailModalTotalCount" class="text-xs font-extrabold text-teal-700 bg-teal-50 px-2.5 py-1 rounded-lg" dir="ltr">0 Items</span>
+                    </div>
+                    <div id="detailModalItemsList" class="space-y-2">
+                        <!-- Instruments list rendered here -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- Modal Footer (Status Change Actions) -->
+            <div id="detailModalActions" class="p-5 sm:p-6 border-t border-gray-100 bg-[#f8fafc] flex flex-col sm:flex-row items-center justify-end gap-3">
+                <!-- Status buttons rendered dynamically -->
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== 4. ADMIN PANEL VIEW (PIN: 9999) ==================== -->
+    <section id="adminPanelView" class="hidden w-full max-w-5xl fade-in">
+        <!-- Admin Top Bar -->
+        <div class="bg-white rounded-3xl shadow-sm border border-gray-100 p-5 sm:p-6 mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div class="flex items-center gap-3.5">
+                <div class="w-12 h-12 rounded-2xl bg-amber-500 text-white flex items-center justify-center shadow-sm">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/>
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h2 class="text-lg sm:text-xl font-extrabold text-gray-900">Admin Panel</h2>
+                        <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">PIN: 9999</span>
+                    </div>
+                    <p class="text-xs sm:text-sm text-gray-500 mt-0.5">Add, edit, or delete section instruments &amp; staff PINs</p>
+                </div>
+            </div>
+
+            <button type="button" class="logout-trigger w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-rose-50 text-gray-700 hover:text-rose-600 font-semibold text-sm flex items-center justify-center gap-2 transition-all border border-transparent hover:border-rose-200">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
+                </svg>
+                Logout
+            </button>
+        </div>
+
+        <!-- Admin Tabs -->
+        <div class="flex gap-3 mb-6">
+            <button type="button" id="tabInstrumentsBtn" class="flex-1 sm:flex-none px-6 py-3 rounded-2xl bg-amber-500 text-white font-bold text-sm shadow-sm transition-all">
+                Manage Instruments (C1–C9)
+            </button>
+            <button type="button" id="tabUsersBtn" class="flex-1 sm:flex-none px-6 py-3 rounded-2xl bg-white text-gray-600 hover:bg-gray-50 border border-gray-200 font-bold text-sm transition-all">
+                Manage Users &amp; PINs
+            </button>
+        </div>
+
+        <!-- TAB 1: MANAGE INSTRUMENTS -->
+        <div id="adminInstrumentsTab" class="bg-white rounded-3xl shadow-sm border border-gray-100 p-6 sm:p-8">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+                <div>
+                    <h3 class="text-base sm:text-lg font-bold text-gray-900">Section Instruments List</h3>
+                    <p class="text-xs text-gray-500 mt-0.5">Select a section to add, edit, or delete its sterilization instruments</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <label for="adminSectionSelect" class="text-xs font-bold text-gray-600">Section:</label>
+                    <select id="adminSectionSelect" class="px-4 py-2.5 rounded-xl border border-gray-200 bg-gray-50 font-bold text-sm text-teal-700 outline-none focus:border-teal-500" dir="ltr">
+                        <option value="C1">C1 (request-C1)</option>
+                        <option value="C2">C2 (request-C2)</option>
+                        <option value="C3">C3 (request-C3)</option>
+                        <option value="C4">C4 (request-C4)</option>
+                        <option value="C5">C5 (request-C5)</option>
+                        <option value="C6">C6 (request-C6)</option>
+                        <option value="C7">C7 (request-C7)</option>
+                        <option value="C8">C8 (request-C8)</option>
+                        <option value="C9">C9 (request-C9)</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Add New Instrument Form -->
+            <form id="addInstrumentForm" class="flex flex-col sm:flex-row gap-3 mb-6">
+                <input type="text" id="newInstrumentInput" required placeholder="Enter instrument name (e.g., Dental Mirror, Forceps)..." class="flex-1 px-4 py-3 rounded-xl border border-gray-200 bg-gray-50 focus:bg-white focus:border-amber-500 outline-none text-sm">
+                <button type="submit" class="px-6 py-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-sm transition-all shadow-xs whitespace-nowrap">
+                    + Add Instrument
+                </button>
+            </form>
+
+            <!-- Instruments List -->
+            <div id="adminInstrumentsList" class="space-y-2.5">
+                <!-- Rendered dynamically -->
+            </div>
+        </div>
+
+        <!-- TAB 2: MANAGE USERS -->
+        <div id="adminUsersTab" class="hidden bg-white rounded-3xl shadow-sm border border-gray-100 p-6 sm:p-8">
+            <div class="mb-6">
+                <h3 class="text-base sm:text-lg font-bold text-gray-900">Staff Accounts &amp; Permissions</h3>
+                <p class="text-xs text-gray-500 mt-0.5">Add new staff PINs or edit existing permissions</p>
+            </div>
+
+            <!-- Add / Edit User Form -->
+            <form id="saveUserForm" class="grid grid-cols-1 sm:grid-cols-4 gap-3 mb-6 bg-gray-50 p-4 rounded-2xl border border-gray-200/70">
+                <input type="hidden" id="editUserDocId" value="">
+                <input type="text" id="userNameInput" required placeholder="Staff Name" class="px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white focus:border-amber-500 outline-none text-sm">
+                <input type="text" id="userPinInput" required maxlength="4" pattern="\d{4}" placeholder="4-Digit PIN" dir="ltr" class="px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white focus:border-amber-500 outline-none text-sm font-mono">
+                <select id="userRoleInput" class="px-3.5 py-2.5 rounded-xl border border-gray-200 bg-white focus:border-amber-500 outline-none text-sm font-medium">
+                    <option value="standard">Request User (C1-C9)</option>
+                    <option value="special">Control Page (Special)</option>
+                    <option value="admin">System Admin</option>
+                </select>
+                <div class="flex gap-2">
+                    <button type="submit" id="saveUserBtn" class="flex-1 px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-sm transition-all">
+                        Save User
+                    </button>
+                    <button type="button" id="cancelEditUserBtn" class="hidden px-3 py-2.5 rounded-xl bg-gray-200 hover:bg-gray-300 text-gray-700 font-bold text-xs">
+                        Cancel
+                    </button>
+                </div>
+            </form>
+
+            <!-- Users Table / Cards -->
+            <div id="adminUsersList" class="space-y-2.5">
+                <!-- Rendered dynamically -->
+            </div>
+        </div>
+    </section>
+
+    <!-- ==================== FIREBASE & APP LOGIC ==================== -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import {
+            getFirestore,
+            initializeFirestore,
+            collection,
+            doc,
+            getDoc,
+            getDocs,
+            setDoc,
+            addDoc,
+            updateDoc,
+            deleteDoc,
+            onSnapshot,
+            query,
+            where,
+            runTransaction,
+            serverTimestamp
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // 1. Firebase Initialization (Connected to cssd-sys-trans)
+        const appId = 'cssd-sys-trans';
+        const firebaseConfig = {
+            apiKey: "AIzaSyBWB8BQcD2av9E6gpRQGKbEev-UPrUoqQU",
+            authDomain: "cssd-sys-trans.firebaseapp.com",
+            projectId: "cssd-sys-trans",
+            storageBucket: "cssd-sys-trans.firebasestorage.app",
+            messagingSenderId: "161046959376",
+            appId: "1:161046959376:web:914f34978c0d7631978195"
+        };
+
+        let db = null;
+        let auth = null;
+        let isDbReady = false;
+        let currentUser = null;
+        let enteredPin = "";
+        let currentSection = "C1";
+        let instrumentsMap = { C1: [], C2: [], C3: [], C4: [], C5: [], C6: [], C7: [], C8: [], C9: [] };
+        let selectedItemsMap = new Map();
+        let allRequests = [];
+        let activeStatusFilter = "all";
+        let activeSectionFilter = "ALL";
+        let activeModalRequestId = null;
+        let requestsUnsubscribe = null;
+        let controlPollInterval = null;
+
+        // DOM Helpers
+        const $ = (id) => document.getElementById(id);
+
+        function showToast(message, type = "success") {
+            const banner = $("toastBanner");
+            const icon = $("toastIcon");
+            const msg = $("toastMessage");
+            if (!banner || !msg) return;
+
+            banner.className = "fixed top-5 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-5 py-3 rounded-2xl shadow-xl text-sm font-semibold transition-all duration-300";
+            if (type === "error") {
+                banner.classList.add("bg-rose-600", "text-white");
+                icon.textContent = "⚠️";
+            } else if (type === "info") {
+                banner.classList.add("bg-indigo-600", "text-white");
+                icon.textContent = "ℹ️";
+            } else {
+                banner.classList.add("bg-teal-600", "text-white");
+                icon.textContent = "✅";
+            }
+            msg.textContent = message;
+            banner.classList.remove("hidden");
+            clearTimeout(window._toastTimer);
+            window._toastTimer = setTimeout(() => {
+                banner.classList.add("hidden");
+            }, 3000);
+        }
+
+        // Riyadh Clock & Date Helpers
+        function getRiyadhDateKey(dateObj = new Date()) {
+            return new Intl.DateTimeFormat("en-CA", {
+                timeZone: "Asia/Riyadh",
+                year: "numeric",
+                month: "2-digit",
+                day: "2-digit"
+            }).format(dateObj);
+        }
+
+        function formatRiyadhTime(dateObj = new Date()) {
+            return new Intl.DateTimeFormat("en-GB", {
+                timeZone: "Asia/Riyadh",
+                year: "numeric",
+                month: "2-digit",
+                day: "2-digit",
+                hour: "2-digit",
+                minute: "2-digit",
+                second: "2-digit",
+                hour12: true
+            }).format(dateObj);
+        }
+
+        function startRiyadhClock() {
+            const updateClock = () => {
+                const el = $("riyadhClockDisplay");
+                if (el) {
+                    el.textContent = new Intl.DateTimeFormat("en-GB", {
+                        timeZone: "Asia/Riyadh",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        hour12: true
+                    }).format(new Date()) + " KSA";
+                }
+            };
+            updateClock();
+            setInterval(updateClock, 10000);
+        }
+
+        // Firestore Collection References
+        const getUsersColRef = () => collection(db, "artifacts", appId, "public", "data", "users");
+        const getInstrumentsDocRef = () => doc(db, "artifacts", appId, "public", "data", "config", "instruments");
+        const getRequestsColRef = () => collection(db, "artifacts", appId, "public", "data", "requests");
+        const getCounterDocRef = () => doc(db, "artifacts", appId, "public", "data", "config", "requestCounter");
+
+        function updateDbBadge(connected, text) {
+            const statusText = $("dbStatusText");
+            if (!statusText) return;
+            if (connected) {
+                statusText.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> <span class="text-emerald-600 font-semibold">${text || "Cloud Connected"}</span>`;
+            } else {
+                statusText.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-500"></span> <span class="text-rose-600 font-semibold">${text || "Connection Issue"}</span>`;
+            }
+        }
+
+        // Initialize Firebase & Sync Users, Instruments, and Requests directly with Firestore
+        async function initFirebase() {
+            try {
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = initializeFirestore(app, { experimentalForceLongPolling: true });
+                isDbReady = true;
+
+                try {
+                    await signInAnonymously(auth);
+                } catch (authErr) {
+                    console.warn("Anonymous auth skipped, continuing directly with Firestore:", authErr?.code || authErr);
+                }
+
+                // Real-time listener for Users collection
+                onSnapshot(getUsersColRef(), () => {
+                    if (!$("adminPanelView").classList.contains("hidden") && !$("adminUsersTab").classList.contains("hidden")) {
+                        loadAdminUsers();
+                    }
+                }, (err) => {
+                    console.error("Users snapshot error:", err);
+                });
+
+                // Real-time listener for Instruments document
+                onSnapshot(getInstrumentsDocRef(), (snap) => {
+                    if (snap.exists()) {
+                        const data = snap.data();
+                        ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9"].forEach(sec => {
+                            instrumentsMap[sec] = Array.isArray(data[sec]) ? data[sec] : [];
+                        });
+                    }
+                    if (!$("adminPanelView").classList.contains("hidden")) {
+                        renderAdminInstrumentsList();
+                    }
+                    if (!$("sectionDetailView").classList.contains("hidden") && !$("stepSelectInstrumentsBox").classList.contains("hidden")) {
+                        renderSectionInstrumentsList();
+                    }
+                    if (!$("requestPageView").classList.contains("hidden")) {
+                        openRequestPage();
+                    }
+                }, (err) => {
+                    console.error("Instruments snapshot error:", err);
+                });
+
+                // Ensure Admin PIN 9999 & initial documents exist in Firestore
+                const adminDocRef = doc(getUsersColRef(), "admin_9999");
+                const adminSnap = await getDoc(adminDocRef);
+                if (!adminSnap.exists()) {
+                    await setDoc(adminDocRef, {
+                        name: "System Admin",
+                        pin: "9999",
+                        role: "admin",
+                        createdAt: serverTimestamp()
+                    });
+                }
+
+                const instSnap = await getDoc(getInstrumentsDocRef());
+                if (!instSnap.exists()) {
+                    await setDoc(getInstrumentsDocRef(), instrumentsMap);
+                }
+
+                updateDbBadge(true, "Cloud Connected (cssd-sys-trans)");
+            } catch (err) {
+                console.error("Firebase init error:", err);
+                const isPermissionErr = err?.code === "permission-denied";
+                updateDbBadge(false, isPermissionErr ? "Permission Denied (Publish Rules)" : "Offline / Check Rules");
+                showToast(
+                    isPermissionErr
+                        ? "قاعدة البيانات مقفلة! اضغط Publish في صفحة Rules داخل Firebase"
+                        : "تعذر الاتصال بقاعدة البيانات، تأكد من تفعيل Firestore Rules",
+                    "error"
+                );
+            }
+        }
+
+        // View Navigation
+        function switchView(viewId) {
+            ["loginView", "requestPageView", "sectionDetailView", "controlPageView", "adminPanelView"].forEach(id => {
+                const el = $(id);
+                if (el) el.classList.add("hidden");
+            });
+            const target = $(viewId);
+            if (target) target.classList.remove("hidden");
+
+            if (viewId !== "controlPageView") {
+                stopControlSync();
+            }
+        }
+
+        // ==================== LOGIN KEYPAD LOGIC ====================
+        function updatePinDots() {
+            const dots = document.querySelectorAll(".pin-dot");
+            dots.forEach((dot, idx) => {
+                if (idx < enteredPin.length) {
+                    dot.classList.remove("border-gray-300", "bg-transparent");
+                    dot.classList.add("border-teal-600", "bg-teal-600", "scale-110");
+                } else {
+                    dot.classList.add("border-gray-300", "bg-transparent");
+                    dot.classList.remove("border-teal-600", "bg-teal-600", "scale-110");
+                }
+            });
+        }
+
+        async function verifyPinLogin(pin) {
+            $("loginErrorBox").classList.add("hidden");
+
+            // Allow 9999 even if DB is still warming up
+            if (!isDbReady && pin === "9999") {
+                currentUser = { id: "admin_9999", name: "System Admin", pin: "9999", role: "admin" };
+                openAdminPanel();
+                enteredPin = "";
+                updatePinDots();
+                return;
+            }
+
+            if (!isDbReady) {
+                showToast("جاري الاتصال بقاعدة البيانات، انتظر لحظة...", "info");
+                enteredPin = "";
+                updatePinDots();
+                return;
+            }
+
+            try {
+                const q = query(getUsersColRef(), where("pin", "==", pin));
+                const snap = await getDocs(q);
+
+                let matchedUser = null;
+                snap.forEach(docSnap => {
+                    matchedUser = { id: docSnap.id, ...docSnap.data() };
+                });
+
+                if (!matchedUser && pin === "9999") {
+                    matchedUser = { id: "admin_9999", name: "System Admin", pin: "9999", role: "admin" };
+                }
+
+                if (!matchedUser) {
+                    $("loginErrorBox").classList.remove("hidden");
+                    const container = $("pinDotsContainer");
+                    container.classList.add("shake-anim");
+                    setTimeout(() => container.classList.remove("shake-anim"), 450);
+                    enteredPin = "";
+                    updatePinDots();
+                    return;
+                }
+
+                currentUser = matchedUser;
+                enteredPin = "";
+                updatePinDots();
+
+                if (matchedUser.role === "admin") {
+                    openAdminPanel();
+                } else if (matchedUser.role === "special") {
+                    openControlPage();
+                } else {
+                    openRequestPage();
+                }
+            } catch (err) {
+                console.error("Login verification error:", err);
+                showToast("حدث خطأ أثناء التحقق من الرمز", "error");
+                enteredPin = "";
+                updatePinDots();
+            }
+        }
+
+        document.querySelectorAll(".num-btn").forEach(btn => {
+            btn.addEventListener("click", () => {
+                if (enteredPin.length >= 4) return;
+                enteredPin += btn.dataset.num;
+                updatePinDots();
+                if (enteredPin.length === 4) {
+                    verifyPinLogin(enteredPin);
+                }
+            });
+        });
+
+        $("clearPinBtn").addEventListener("click", () => {
+            enteredPin = "";
+            $("loginErrorBox").classList.add("hidden");
+            updatePinDots();
+        });
+
+        $("backspacePinBtn").addEventListener("click", () => {
+            enteredPin = enteredPin.slice(0, -1);
+            $("loginErrorBox").classList.add("hidden");
+            updatePinDots();
+        });
+
+        // Keyboard support for PIN
+        document.addEventListener("keydown", (e) => {
+            if ($("loginView").classList.contains("hidden")) return;
+            if (e.key >= "0" && e.key <= "9" && enteredPin.length < 4) {
+                enteredPin += e.key;
+                updatePinDots();
+                if (enteredPin.length === 4) verifyPinLogin(enteredPin);
+            } else if (e.key === "Backspace") {
+                enteredPin = enteredPin.slice(0, -1);
+                updatePinDots();
+            } else if (e.key === "Escape") {
+                enteredPin = "";
+                updatePinDots();
+            }
+        });
+
+        // Logout buttons
+        document.querySelectorAll(".logout-trigger").forEach(btn => {
+            btn.addEventListener("click", () => {
+                currentUser = null;
+                enteredPin = "";
+                selectedItemsMap.clear();
+                updatePinDots();
+                switchView("loginView");
+            });
+        });
+
+        // ==================== REQUEST PAGE (C1 - C9) ====================
+        function openRequestPage() {
+            $("requestUserName").textContent = currentUser?.name || "Staff";
+            const grid = $("sectionsGrid");
+            grid.innerHTML = "";
+            ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9"].forEach(sec => {
+                const count = (instrumentsMap[sec] || []).length;
+                const card = document.createElement("button");
+                card.type = "button";
+                card.className = "group p-5 sm:p-6 rounded-2xl bg-[#f8fafc] hover:bg-teal-600 border-2 border-gray-200/80 hover:border-teal-600 transition-all duration-200 flex flex-col items-center justify-center gap-2 shadow-2xs active:scale-95";
+                card.innerHTML = `
+                    <span class="text-2xl sm:text-3xl font-black text-teal-700 group-hover:text-white transition-colors">${sec}</span>
+                    <span class="text-xs font-semibold text-gray-500 group-hover:text-teal-100 transition-colors">${count} Instruments</span>
+                `;
+                card.addEventListener("click", () => openSectionDetail(sec));
+                grid.appendChild(card);
+            });
+            switchView("requestPageView");
+        }
+
+        function openSectionDetail(sectionCode) {
+            currentSection = sectionCode;
+            selectedItemsMap.clear();
+            $("sectionPageTitle").textContent = `request-${sectionCode}`;
+            $("sectionDetailUserName").textContent = currentUser?.name || "Staff";
+            $("stepSelectInstrumentsBox").classList.remove("hidden");
+            $("stepQuantitiesBox").classList.add("hidden");
+            renderSectionInstrumentsList();
+            switchView("sectionDetailView");
+        }
+
+        function renderSectionInstrumentsList() {
+            const box = $("instrumentsScrollBox");
+            const items = instrumentsMap[currentSection] || [];
+            $("selectedCountBadge").textContent = `Selected: ${selectedItemsMap.size}`;
+
+            if (items.length === 0) {
+                box.innerHTML = `
+                    <div class="h-full flex flex-col items-center justify-center text-center p-6 text-gray-400">
+                        <p class="text-sm font-bold text-gray-600">No instruments added for ${currentSection} yet</p>
+                        <p class="text-xs mt-1">Admin (9999) can add instruments for this section.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            box.innerHTML = "";
+            items.forEach(itemName => {
+                const isSelected = selectedItemsMap.has(itemName);
+                const row = document.createElement("button");
+                row.type = "button";
+                row.className = `w-full px-4 py-3.5 rounded-xl border-2 text-left flex items-center justify-between transition-all ${
+                    isSelected
+                        ? "bg-teal-50 border-teal-600 text-teal-900 shadow-2xs"
+                        : "bg-white border-gray-200 hover:border-teal-300 text-gray-800"
+                }`;
+                row.innerHTML = `
+                    <span class="font-bold text-sm sm:text-base" dir="ltr">${itemName}</span>
+                    <span class="w-6 h-6 rounded-lg flex items-center justify-center border ${
+                        isSelected ? "bg-teal-600 border-teal-600 text-white" : "border-gray-300 bg-gray-50 text-transparent"
+                    }">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
+                        </svg>
+                    </span>
+                `;
+                row.addEventListener("click", () => {
+                    if (selectedItemsMap.has(itemName)) {
+                        selectedItemsMap.delete(itemName);
+                    } else {
+                        selectedItemsMap.set(itemName, 1);
+                    }
+                    renderSectionInstrumentsList();
+                });
+                box.appendChild(row);
+            });
+        }
+
+        $("backToSectionsBtn").addEventListener("click", () => {
+            openRequestPage();
+        });
+
+        $("nextStepBtn").addEventListener("click", () => {
+            if (selectedItemsMap.size === 0) {
+                showToast("يرجى اختيار أداة واحدة على الأقل • Select at least 1 instrument", "error");
+                return;
+            }
+            renderQuantitiesStep();
+            $("stepSelectInstrumentsBox").classList.add("hidden");
+            $("stepQuantitiesBox").classList.remove("hidden");
+        });
+
+        $("backToSelectionStepBtn").addEventListener("click", () => {
+            $("stepQuantitiesBox").classList.add("hidden");
+            $("stepSelectInstrumentsBox").classList.remove("hidden");
+            renderSectionInstrumentsList();
+        });
+
+        function renderQuantitiesStep() {
+            const list = $("selectedQuantitiesList");
+            list.innerHTML = "";
+            selectedItemsMap.forEach((qty, itemName) => {
+                const row = document.createElement("div");
+                row.className = "p-3.5 sm:p-4 rounded-xl bg-white border border-gray-200 flex items-center justify-between gap-3";
+                row.innerHTML = `
+                    <span class="font-bold text-sm sm:text-base text-gray-900 flex-1" dir="ltr">${itemName}</span>
+                    <div class="flex items-center gap-2" dir="ltr">
+                        <button type="button" class="dec-qty w-9 h-9 rounded-xl bg-gray-100 hover:bg-rose-100 text-gray-800 hover:text-rose-700 font-black text-lg flex items-center justify-center transition-all">-</button>
+                        <input type="number" min="1" value="${qty}" class="qty-input w-14 h-9 rounded-xl border border-gray-200 text-center font-extrabold text-sm text-teal-700 outline-none focus:border-teal-500">
+                        <button type="button" class="inc-qty w-9 h-9 rounded-xl bg-teal-50 hover:bg-teal-600 text-teal-700 hover:text-white font-black text-lg flex items-center justify-center transition-all">+</button>
+                    </div>
+                `;
+                const input = row.querySelector(".qty-input");
+                row.querySelector(".dec-qty").addEventListener("click", () => {
+                    const current = Math.max(1, (selectedItemsMap.get(itemName) || 1) - 1);
+                    selectedItemsMap.set(itemName, current);
+                    input.value = current;
+                });
+                row.querySelector(".inc-qty").addEventListener("click", () => {
+                    const current = (selectedItemsMap.get(itemName) || 1) + 1;
+                    selectedItemsMap.set(itemName, current);
+                    input.value = current;
+                });
+                input.addEventListener("change", () => {
+                    const val = Math.max(1, parseInt(input.value, 10) || 1);
+                    selectedItemsMap.set(itemName, val);
+                    input.value = val;
+                });
+                list.appendChild(row);
+            });
+        }
+
+        // Submit Request with Unified Sequential Number & Loading State
+        $("submitRequestBtn").addEventListener("click", async () => {
+            if (selectedItemsMap.size === 0 || !db) return;
+
+            const btn = $("submitRequestBtn");
+            const overlay = $("sendingLoadingOverlay");
+            const icon = $("submitRequestIcon");
+            const spinner = $("submitRequestSpinner");
+            const btnText = $("submitRequestBtnText");
+
+            btn.disabled = true;
+            icon.classList.add("hidden");
+            spinner.classList.remove("hidden");
+            btnText.textContent = "جاري الإرسال • Sending...";
+            overlay.classList.remove("hidden");
+            overlay.classList.add("flex");
+
+            try {
+                const itemsArray = [];
+                selectedItemsMap.forEach((quantity, name) => {
+                    itemsArray.push({ name, quantity });
+                });
+
+                // Unified atomic sequential counter across all sections (C1..C9)
+                let nextSeq = 1;
+                await runTransaction(db, async (transaction) => {
+                    const counterRef = getCounterDocRef();
+                    const counterSnap = await transaction.get(counterRef);
+                    if (counterSnap.exists() && typeof counterSnap.data().lastNumber === "number") {
+                        nextSeq = counterSnap.data().lastNumber + 1;
+                    }
+                    transaction.set(counterRef, { lastNumber: nextSeq }, { merge: true });
+                });
+
+                const now = new Date();
+                await addDoc(getRequestsColRef(), {
+                    sequenceNumber: nextSeq,
+                    section: currentSection,
+                    requestedBy: currentUser?.name || "Staff",
+                    requestedByPin: currentUser?.pin || "",
+                    items: itemsArray,
+                    status: "pending",
+                    riyadhDateKey: getRiyadhDateKey(now),
+                    riyadhTimeDisplay: formatRiyadhTime(now),
+                    createdAtMs: now.getTime(),
+                    createdAt: serverTimestamp()
+                });
+
+                showToast(`تم تسجيل الطلب #${nextSeq} في قاعدة البيانات بنجاح!`);
+                selectedItemsMap.clear();
+                openRequestPage();
+            } catch (err) {
+                console.error("Submit request error:", err);
+                const msg = err?.code === "permission-denied"
+                    ? "مرفوض من قاعدة البيانات! تأكد من نشر Rules في Firebase"
+                    : "فشل تسجيل الطلب في قاعدة البيانات: " + (err?.message || "");
+                showToast(msg, "error");
+            } finally {
+                btn.disabled = false;
+                icon.classList.remove("hidden");
+                spinner.classList.add("hidden");
+                btnText.textContent = "إرسال الطلب • Submit Request";
+                overlay.classList.add("hidden");
+                overlay.classList.remove("flex");
+            }
+        });
+
+        // ==================== CONTROL PAGE (0.25s LIVE SYNC) ====================
+        function openControlPage() {
+            $("controlUserName").textContent = currentUser?.name || "Operator";
+            switchView("controlPageView");
+            startControlSync();
+        }
+
+        function stopControlSync() {
+            if (requestsUnsubscribe) {
+                requestsUnsubscribe();
+                requestsUnsubscribe = null;
+            }
+            if (controlPollInterval) {
+                clearInterval(controlPollInterval);
+                controlPollInterval = null;
+            }
+        }
+
+        async function fetchAndSyncRequests() {
+            if (!isDbReady) return;
+            try {
+                const snap = await getDocs(getRequestsColRef());
+                const list = [];
+                snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+                list.sort((a, b) => (b.sequenceNumber || 0) - (a.sequenceNumber || 0) || (b.createdAtMs || 0) - (a.createdAtMs || 0));
+                allRequests = list;
+                renderControlRequests();
+            } catch (err) {
+                console.warn("Control poll sync warning:", err);
+            }
+        }
+
+        function startControlSync() {
+            stopControlSync();
+            // Real-time snapshot listener
+            requestsUnsubscribe = onSnapshot(getRequestsColRef(), (snap) => {
+                const list = [];
+                snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+                list.sort((a, b) => (b.sequenceNumber || 0) - (a.sequenceNumber || 0) || (b.createdAtMs || 0) - (a.createdAtMs || 0));
+                allRequests = list;
+                renderControlRequests();
+            });
+
+            // High-frequency 0.25s (250ms) refresh loop
+            controlPollInterval = setInterval(() => {
+                fetchAndSyncRequests();
+            }, 250);
+        }
+
+        document.querySelectorAll(".control-filter-btn").forEach(btn => {
+            btn.addEventListener("click", () => {
+                activeStatusFilter = btn.dataset.statusFilter;
+                document.querySelectorAll(".control-filter-btn").forEach(b => {
+                    b.classList.remove("bg-indigo-600", "text-white");
+                    b.classList.add("bg-gray-100", "text-gray-700");
+                });
+                btn.classList.remove("bg-gray-100", "text-gray-700");
+                btn.classList.add("bg-indigo-600", "text-white");
+                renderControlRequests();
+            });
+        });
+
+        $("controlSectionFilter").addEventListener("change", (e) => {
+            activeSectionFilter = e.target.value;
+            renderControlRequests();
+        });
+
+        function getStatusBadgeHtml(status) {
+            if (status === "in_progress") {
+                return `<span class="px-3 py-1 rounded-full text-xs font-extrabold bg-blue-50 text-blue-700 border border-blue-200">In Progress</span>`;
+            }
+            if (status === "completed") {
+                return `<span class="px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">Completed</span>`;
+            }
+            return `<span class="px-3 py-1 rounded-full text-xs font-extrabold bg-amber-50 text-amber-700 border border-amber-200">Pending</span>`;
+        }
+
+        function isRequestToday(req) {
+            const todayKey = getRiyadhDateKey(new Date());
+            if (req.riyadhDateKey) {
+                return req.riyadhDateKey === todayKey;
+            }
+            if (req.createdAtMs) {
+                return getRiyadhDateKey(new Date(req.createdAtMs)) === todayKey;
+            }
+            return false;
+        }
+
+        function renderControlRequests() {
+            const todayKey = getRiyadhDateKey(new Date());
+
+            // Update counters
+            $("countAll").textContent = allRequests.length;
+            $("countPending").textContent = allRequests.filter(r => r.status === "pending").length;
+            $("countInProgress").textContent = allRequests.filter(r => r.status === "in_progress").length;
+            $("countCompleted").textContent = allRequests.filter(r => r.status === "completed").length;
+
+            const filtered = allRequests.filter(req => {
+                const matchStatus = activeStatusFilter === "all" || req.status === activeStatusFilter;
+                const matchSection = activeSectionFilter === "ALL" || req.section === activeSectionFilter;
+                return matchStatus && matchSection;
+            });
+
+            const container = $("controlRequestsList");
+            if (filtered.length === 0) {
+                container.innerHTML = `
+                    <div class="bg-white rounded-3xl border border-gray-100 p-10 text-center text-gray-400">
+                        <p class="text-base font-bold text-gray-600">No requests found</p>
+                        <p class="text-xs mt-1">Incoming sterilization requests from C1–C9 will appear here immediately.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            container.innerHTML = "";
+            filtered.forEach(req => {
+                const isNewToday = (req.riyadhDateKey ? req.riyadhDateKey === todayKey : isRequestToday(req));
+                const itemsSummary = (req.items || [])
+                    .map(it => `<span class="px-2.5 py-1 rounded-lg bg-gray-100 text-gray-800 text-xs font-bold" dir="ltr">${it.name} <span class="text-teal-700 font-black">×${it.quantity}</span></span>`)
+                    .join("");
+
+                const row = document.createElement("div");
+                row.className = "bg-white rounded-2xl shadow-xs hover:shadow-md border border-gray-200/80 hover:border-indigo-300 p-4 sm:px-6 transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-4 cursor-pointer";
+
+                let actionBtnHtml = "";
+                if (req.status === "pending") {
+                    actionBtnHtml = `<button type="button" data-action="in_progress" class="status-action-btn px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-2xs transition-all whitespace-nowrap">Start Sterilization</button>`;
+                } else if (req.status === "in_progress") {
+                    actionBtnHtml = `<button type="button" data-action="completed" class="status-action-btn px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-2xs transition-all whitespace-nowrap">Complete</button>`;
+                } else {
+                    actionBtnHtml = `<span class="text-xs font-bold text-emerald-600 px-3 py-1.5 bg-emerald-50 rounded-xl">Done ✓</span>`;
+                }
+
+                row.innerHTML = `
+                    <!-- Left: Seq # + Section + NEW + Staff Info -->
+                    <div class="flex items-center gap-3.5 min-w-[230px]">
+                        <div class="flex items-center gap-1.5 shrink-0" dir="ltr">
+                            <span class="px-3 py-1.5 rounded-xl bg-gray-900 text-white font-black text-sm">#${req.sequenceNumber || "-"}</span>
+                            <span class="px-3 py-1.5 rounded-xl bg-teal-600 text-white font-black text-sm">${req.section || "-"}</span>
+                        </div>
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span class="font-extrabold text-sm text-gray-900">${req.requestedBy || "Staff"}</span>
+                                ${isNewToday ? `<span class="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black tracking-wider uppercase animate-pulse" dir="ltr">NEW</span>` : ""}
+                            </div>
+                            <p class="text-[11px] font-medium text-gray-500 mt-0.5" dir="ltr">${req.riyadhTimeDisplay || ""}</p>
+                        </div>
+                    </div>
+
+                    <!-- Center: Instruments Badges -->
+                    <div class="flex-1 flex flex-wrap items-center gap-1.5">
+                        ${itemsSummary}
+                    </div>
+
+                    <!-- Right: Status Badge + Quick Action + Details -->
+                    <div class="flex items-center justify-between lg:justify-end gap-2.5 pt-2 lg:pt-0 border-t lg:border-t-0 border-gray-100">
+                        ${getStatusBadgeHtml(req.status)}
+                        ${actionBtnHtml}
+                        <button type="button" class="open-details-btn px-3 py-2 rounded-xl bg-gray-100 hover:bg-indigo-50 text-gray-700 hover:text-indigo-700 font-bold text-xs transition-all">
+                            Details
+                        </button>
+                    </div>
+                `;
+
+                // Quick status button click (prevent opening modal)
+                const quickBtn = row.querySelector(".status-action-btn");
+                if (quickBtn) {
+                    quickBtn.addEventListener("click", async (e) => {
+                        e.stopPropagation();
+                        await updateRequestStatus(req.id, quickBtn.dataset.action);
+                    });
+                }
+
+                // Open full details modal on row or Details button click
+                row.addEventListener("click", () => openRequestDetailsModal(req));
+                container.appendChild(row);
+            });
+
+            // Keep modal updated if currently open
+            if (activeModalRequestId && !$("requestDetailsModal").classList.contains("hidden")) {
+                const updatedReq = allRequests.find(r => r.id === activeModalRequestId);
+                if (updatedReq) openRequestDetailsModal(updatedReq);
+            }
+        }
+
+        async function updateRequestStatus(requestId, newStatus) {
+            if (!isDbReady) return;
+            try {
+                const reqRef = doc(getRequestsColRef(), requestId);
+                await updateDoc(reqRef, {
+                    status: newStatus,
+                    handledBy: currentUser?.name || "Operator",
+                    updatedAtRiyadh: formatRiyadhTime(new Date())
+                });
+                showToast(`Status updated to ${newStatus.replace("_", " ").toUpperCase()}`);
+            } catch (err) {
+                console.error("Update status error:", err);
+                showToast("Failed to update request status", "error");
+            }
+        }
+
+        function openRequestDetailsModal(req) {
+            activeModalRequestId = req.id;
+            const isNewToday = isRequestToday(req);
+
+            $("detailModalNumber").textContent = `#${req.sequenceNumber || "-"}`;
+            $("detailModalSection").textContent = req.section || "-";
+            $("detailModalNewBadge").classList.toggle("hidden", !isNewToday);
+            $("detailModalStatusBadge").innerHTML = getStatusBadgeHtml(req.status);
+            $("detailModalRequestedBy").textContent = req.requestedBy || "Staff";
+            $("detailModalTime").textContent = req.riyadhTimeDisplay || "-";
+
+            if (req.handledBy) {
+                $("detailModalHandledRow").classList.remove("hidden");
+                $("detailModalHandledBy").textContent = `${req.handledBy} (${req.updatedAtRiyadh || ""})`;
+            } else {
+                $("detailModalHandledRow").classList.add("hidden");
+            }
+
+            const items = req.items || [];
+            const totalUnits = items.reduce((sum, i) => sum + (Number(i.quantity) || 0), 0);
+            $("detailModalTotalCount").textContent = `${items.length} Types • ${totalUnits} Units`;
+
+            const itemsList = $("detailModalItemsList");
+            itemsList.innerHTML = items.map((item, idx) => `
+                <div class="p-3.5 rounded-xl bg-white border border-gray-200 flex items-center justify-between">
+                    <div class="flex items-center gap-2.5" dir="ltr">
+                        <span class="w-6 h-6 rounded-lg bg-gray-100 text-gray-600 text-xs font-extrabold flex items-center justify-center">${idx + 1}</span>
+                        <span class="font-bold text-sm text-gray-900">${item.name}</span>
+                    </div>
+                    <span class="px-3 py-1 rounded-lg bg-teal-50 text-teal-700 border border-teal-200 font-black text-sm" dir="ltr">Qty: ${item.quantity}</span>
+                </div>
+            `).join("");
+
+            const actionsBox = $("detailModalActions");
+            actionsBox.innerHTML = "";
+
+            if (req.status !== "pending") {
+                const btnPending = document.createElement("button");
+                btnPending.type = "button";
+                btnPending.className = "w-full sm:w-auto px-4 py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-800 font-bold text-xs sm:text-sm transition-all";
+                btnPending.textContent = "Set Pending";
+                btnPending.addEventListener("click", () => updateRequestStatus(req.id, "pending"));
+                actionsBox.appendChild(btnPending);
+            }
+
+            if (req.status !== "in_progress") {
+                const btnProgress = document.createElement("button");
+                btnProgress.type = "button";
+                btnProgress.className = "w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm shadow-sm transition-all";
+                btnProgress.textContent = "Start Sterilization (In Progress)";
+                btnProgress.addEventListener("click", () => updateRequestStatus(req.id, "in_progress"));
+                actionsBox.appendChild(btnProgress);
+            }
+
+            if (req.status !== "completed") {
+                const btnComplete = document.createElement("button");
+                btnComplete.type = "button";
+                btnComplete.className = "w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm shadow-sm transition-all";
+                btnComplete.textContent = "Mark as Completed";
+                btnComplete.addEventListener("click", () => updateRequestStatus(req.id, "completed"));
+                actionsBox.appendChild(btnComplete);
+            }
+
+            $("requestDetailsModal").classList.remove("hidden");
+            $("requestDetailsModal").classList.add("flex");
+        }
+
+        $("closeRequestDetailsBtn").addEventListener("click", () => {
+            activeModalRequestId = null;
+            $("requestDetailsModal").classList.add("hidden");
+            $("requestDetailsModal").classList.remove("flex");
+        });
+
+        $("requestDetailsModal").addEventListener("click", (e) => {
+            if (e.target === $("requestDetailsModal")) {
+                activeModalRequestId = null;
+                $("requestDetailsModal").classList.add("hidden");
+                $("requestDetailsModal").classList.remove("flex");
+            }
+        });
+
+        // ==================== ADMIN PANEL (9999) ====================
+        function openAdminPanel() {
+            switchView("adminPanelView");
+            renderAdminInstrumentsList();
+            loadAdminUsers();
+        }
+
+        $("tabInstrumentsBtn").addEventListener("click", () => {
+            $("adminInstrumentsTab").classList.remove("hidden");
+            $("adminUsersTab").classList.add("hidden");
+            $("tabInstrumentsBtn").className = "flex-1 sm:flex-none px-6 py-3 rounded-2xl bg-amber-500 text-white font-bold text-sm shadow-sm transition-all";
+            $("tabUsersBtn").className = "flex-1 sm:flex-none px-6 py-3 rounded-2xl bg-white text-gray-600 hover:bg-gray-50 border border-gray-200 font-bold text-sm transition-all";
+        });
+
+        $("tabUsersBtn").addEventListener("click", () => {
+            $("adminUsersTab").classList.remove("hidden");
+            $("adminInstrumentsTab").classList.add("hidden");
+            $("tabUsersBtn").className = "flex-1 sm:flex-none px-6 py-3 rounded-2xl bg-amber-500 text-white font-bold text-sm shadow-sm transition-all";
+            $("tabInstrumentsBtn").className = "flex-1 sm:flex-none px-6 py-3 rounded-2xl bg-white text-gray-600 hover:bg-gray-50 border border-gray-200 font-bold text-sm transition-all";
+            loadAdminUsers();
+        });
+
+        $("adminSectionSelect").addEventListener("change", renderAdminInstrumentsList);
+
+        function renderAdminInstrumentsList() {
+            const sec = $("adminSectionSelect").value;
+            const list = instrumentsMap[sec] || [];
+            const container = $("adminInstrumentsList");
+
+            if (list.length === 0) {
+                container.innerHTML = `<p class="text-sm text-gray-400 text-center py-6 bg-gray-50 rounded-2xl border border-dashed border-gray-200">No instruments in ${sec} yet. Add one above.</p>`;
+                return;
+            }
+
+            container.innerHTML = "";
+            list.forEach((name, index) => {
+                const row = document.createElement("div");
+                row.className = "p-3.5 rounded-xl bg-gray-50 border border-gray-200/80 flex items-center justify-between gap-3";
+                row.innerHTML = `
+                    <span class="font-bold text-sm text-gray-800" dir="ltr">${index + 1}. ${name}</span>
+                    <button type="button" class="del-inst-btn px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white font-bold text-xs transition-all">Delete</button>
+                `;
+                row.querySelector(".del-inst-btn").addEventListener("click", async () => {
+                    const updated = list.filter((_, i) => i !== index);
+                    instrumentsMap[sec] = updated;
+                    await saveAdminInstruments();
+                });
+                container.appendChild(row);
+            });
+        }
+
+        async function saveAdminInstruments() {
+            if (!db) return;
+            try {
+                await setDoc(getInstrumentsDocRef(), instrumentsMap, { merge: true });
+                renderAdminInstrumentsList();
+                showToast("تم حفظ الأدوات في قاعدة البيانات بنجاح");
+            } catch (err) {
+                console.error("Save instruments error:", err);
+                const msg = err?.code === "permission-denied"
+                    ? "مرفوض من قاعدة البيانات! اضغط Publish في Rules داخل Firebase"
+                    : "فشل حفظ الأدوات في قاعدة البيانات: " + (err?.message || "");
+                showToast(msg, "error");
+            }
+        }
+
+        $("addInstrumentForm").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const input = $("newInstrumentInput");
+            const val = input.value.trim();
+            if (!val) return;
+            const sec = $("adminSectionSelect").value;
+            if (!instrumentsMap[sec]) instrumentsMap[sec] = [];
+            instrumentsMap[sec].push(val);
+            input.value = "";
+            await saveAdminInstruments();
+        });
+
+        // Manage Users
+        async function loadAdminUsers() {
+            if (!isDbReady) return;
+            const container = $("adminUsersList");
+            try {
+                const snap = await getDocs(getUsersColRef());
+                const users = [];
+                snap.forEach(d => users.push({ id: d.id, ...d.data() }));
+
+                if (users.length === 0) {
+                    container.innerHTML = `<p class="text-sm text-gray-400 text-center py-6">No users registered.</p>`;
+                    return;
+                }
+
+                container.innerHTML = "";
+                users.forEach(u => {
+                    const roleLabel = u.role === "admin" ? "Admin" : u.role === "special" ? "Control (Special)" : "Request (C1-C9)";
+                    const row = document.createElement("div");
+                    row.className = "p-4 rounded-2xl bg-gray-50 border border-gray-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3";
+                    row.innerHTML = `
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span class="font-extrabold text-sm text-gray-900">${u.name}</span>
+                                <span class="px-2.5 py-0.5 rounded-lg bg-white border border-gray-200 font-mono text-xs font-bold text-teal-700" dir="ltr">PIN: ${u.pin}</span>
+                                <span class="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold">${roleLabel}</span>
+                            </div>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <button type="button" class="edit-user-btn px-3 py-1.5 rounded-lg bg-white hover:bg-amber-50 border border-gray-200 text-amber-700 font-bold text-xs transition-all">Edit</button>
+                            ${u.pin !== "9999" ? `<button type="button" class="del-user-btn px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white font-bold text-xs transition-all">Delete</button>` : ""}
+                        </div>
+                    `;
+                    row.querySelector(".edit-user-btn").addEventListener("click", () => {
+                        $("editUserDocId").value = u.id;
+                        $("userNameInput").value = u.name;
+                        $("userPinInput").value = u.pin;
+                        $("userRoleInput").value = u.role;
+                        $("cancelEditUserBtn").classList.remove("hidden");
+                    });
+                    const delBtn = row.querySelector(".del-user-btn");
+                    if (delBtn) {
+                        delBtn.addEventListener("click", async () => {
+                            await deleteDoc(doc(getUsersColRef(), u.id));
+                            showToast("User deleted");
+                            loadAdminUsers();
+                        });
+                    }
+                    container.appendChild(row);
+                });
+            } catch (err) {
+                console.error("Load users error:", err);
+            }
+        }
+
+        $("cancelEditUserBtn").addEventListener("click", () => {
+            $("editUserDocId").value = "";
+            $("saveUserForm").reset();
+            $("cancelEditUserBtn").classList.add("hidden");
+        });
+
+        $("saveUserForm").addEventListener("submit", async (e) => {
+            e.preventDefault();
+            if (!db) return;
+            const docId = $("editUserDocId").value.trim();
+            const name = $("userNameInput").value.trim();
+            const pin = $("userPinInput").value.trim();
+            const role = $("userRoleInput").value;
+
+            if (!/^\d{4}$/.test(pin)) {
+                showToast("PIN must be exactly 4 digits", "error");
+                return;
+            }
+
+            try {
+                // Prevent duplicate PINs
+                const dupQuery = query(getUsersColRef(), where("pin", "==", pin));
+                const dupSnap = await getDocs(dupQuery);
+                let isDuplicate = false;
+                dupSnap.forEach(d => {
+                    if (d.id !== docId) isDuplicate = true;
+                });
+                if (isDuplicate) {
+                    showToast("هذا الرمز السري مستخدم لموظف آخر بالفعل!", "error");
+                    return;
+                }
+
+                if (docId) {
+                    await updateDoc(doc(getUsersColRef(), docId), { name, pin, role });
+                    showToast("تم تحديث بيانات الموظف في قاعدة البيانات");
+                } else {
+                    await addDoc(getUsersColRef(), { name, pin, role, createdAt: serverTimestamp() });
+                    showToast("تم تسجيل الموظف في قاعدة البيانات بنجاح");
+                }
+                $("editUserDocId").value = "";
+                $("saveUserForm").reset();
+                $("cancelEditUserBtn").classList.add("hidden");
+                loadAdminUsers();
+            } catch (err) {
+                console.error("Save user error:", err);
+                const msg = err?.code === "permission-denied"
+                    ? "مرفوض من قاعدة البيانات! اضغط Publish في Rules داخل Firebase"
+                    : "فشل تسجيل الموظف في قاعدة البيانات: " + (err?.message || "");
+                showToast(msg, "error");
+            }
+        });
+
+        // Boot Application
+        window.addEventListener("DOMContentLoaded", () => {
+            startRiyadhClock();
+            initFirebase();
+        });
+    </script>
+</body>
+</html>

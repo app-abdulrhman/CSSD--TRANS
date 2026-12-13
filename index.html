@@ -49,9 +49,30 @@
         input[type=number] {
             -moz-appearance: textfield;
         }
+        @media print {
+            body * {
+                visibility: hidden !important;
+            }
+            #printTicketArea, #printTicketArea * {
+                visibility: visible !important;
+            }
+            #printTicketArea {
+                position: fixed !important;
+                left: 0 !important;
+                top: 0 !important;
+                width: 100% !important;
+                background: white !important;
+                color: black !important;
+                padding: 16px !important;
+                display: block !important;
+            }
+        }
     </style>
 </head>
 <body class="min-h-screen flex flex-col items-center justify-center p-4 sm:p-6 text-gray-800 select-none">
+
+    <!-- Dedicated Print Ticket Area (Visible only when printing) -->
+    <div id="printTicketArea" class="hidden"></div>
 
     <!-- Top Status / Toast Banner -->
     <div id="toastBanner" class="fixed top-5 left-1/2 -translate-x-1/2 z-50 hidden items-center gap-2.5 px-5 py-3 rounded-2xl shadow-xl text-sm font-semibold transition-all duration-300">
@@ -238,6 +259,23 @@
                 <!-- Selected items with - [1] + counters rendered here -->
             </div>
 
+            <!-- Priority Selector (Normal vs STAT / Urgent) -->
+            <div class="mt-4 p-3.5 rounded-2xl bg-gray-50 border border-gray-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                    <p class="text-xs font-extrabold text-gray-800">Request Priority • أولوية الطلب</p>
+                    <p class="text-[11px] text-gray-500">Select STAT for emergency / urgent sterilization</p>
+                </div>
+                <div class="flex items-center gap-2" dir="ltr">
+                    <button type="button" id="priorityNormalBtn" class="px-4 py-2 rounded-xl bg-teal-600 text-white font-bold text-xs shadow-2xs transition-all">
+                        Normal • عادي
+                    </button>
+                    <button type="button" id="priorityUrgentBtn" class="px-4 py-2 rounded-xl bg-white hover:bg-rose-50 text-gray-700 hover:text-rose-700 border border-gray-200 font-bold text-xs transition-all flex items-center gap-1.5">
+                        <span class="w-2 h-2 rounded-full bg-rose-500"></span>
+                        STAT / Urgent • مستعجل
+                    </button>
+                </div>
+            </div>
+
             <!-- Submit Request Button -->
             <div class="mt-5 pt-4 border-t border-gray-100">
                 <button type="button" id="submitRequestBtn" class="w-full py-3.5 px-6 rounded-2xl bg-teal-600 hover:bg-teal-700 disabled:opacity-70 disabled:cursor-not-allowed active:scale-[0.99] text-white font-bold text-base shadow-md transition-all flex items-center justify-center gap-2.5">
@@ -276,12 +314,24 @@
                 </div>
             </div>
 
-            <button type="button" class="logout-trigger w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-rose-50 text-gray-700 hover:text-rose-600 font-semibold text-sm flex items-center justify-center gap-2 transition-all border border-transparent hover:border-rose-200">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
-                </svg>
-                Logout
-            </button>
+            <div class="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+                <button type="button" id="toggleSoundBtn" class="flex-1 sm:flex-none px-3.5 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all" dir="ltr">
+                    <span id="soundIcon">🔔</span>
+                    <span id="soundStatusLabel">Sound ON</span>
+                </button>
+                <button type="button" id="controlExportCsvBtn" class="flex-1 sm:flex-none px-3.5 py-2.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all" dir="ltr">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                    </svg>
+                    Export Excel
+                </button>
+                <button type="button" class="logout-trigger flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-rose-50 text-gray-700 hover:text-rose-600 font-semibold text-sm flex items-center justify-center gap-2 transition-all border border-transparent hover:border-rose-200">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
+                    </svg>
+                    Logout
+                </button>
+            </div>
         </div>
 
         <!-- Filters & Live Counters Bar -->
@@ -334,14 +384,23 @@
                 <div class="flex items-center gap-2.5 flex-wrap">
                     <span id="detailModalNumber" class="px-3.5 py-1.5 rounded-xl bg-gray-900 text-white font-black text-base tracking-wide" dir="ltr">#1</span>
                     <span id="detailModalSection" class="px-3.5 py-1.5 rounded-xl bg-teal-600 text-white font-black text-base" dir="ltr">C1</span>
+                    <span id="detailModalUrgentBadge" class="hidden px-2.5 py-1 rounded-full bg-rose-600 text-white text-xs font-black tracking-wider uppercase" dir="ltr">STAT / URGENT</span>
                     <span id="detailModalNewBadge" class="hidden px-2.5 py-1 rounded-full bg-rose-500 text-white text-xs font-black tracking-wider uppercase animate-pulse" dir="ltr">NEW</span>
                     <div id="detailModalStatusBadge"></div>
                 </div>
-                <button type="button" id="closeRequestDetailsBtn" class="w-9 h-9 rounded-xl bg-white hover:bg-gray-100 border border-gray-200 text-gray-600 flex items-center justify-center transition-all" aria-label="Close">
-                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
-                    </svg>
-                </button>
+                <div class="flex items-center gap-2">
+                    <button type="button" id="printTicketBtn" class="px-3 py-2 rounded-xl bg-gray-900 hover:bg-gray-800 text-white font-bold text-xs flex items-center gap-1.5 transition-all" dir="ltr">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"/>
+                        </svg>
+                        Print Ticket
+                    </button>
+                    <button type="button" id="closeRequestDetailsBtn" class="w-9 h-9 rounded-xl bg-white hover:bg-gray-100 border border-gray-200 text-gray-600 flex items-center justify-center transition-all" aria-label="Close">
+                        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+                        </svg>
+                    </button>
+                </div>
             </div>
 
             <!-- Modal Body (Scrollable) -->
@@ -395,18 +454,26 @@
                 <div>
                     <div class="flex items-center gap-2">
                         <h2 class="text-lg sm:text-xl font-extrabold text-gray-900">Admin Panel</h2>
-                        <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">PIN: 9999</span>
+                        <span id="adminBadgePinDisplay" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">PIN: 9999</span>
                     </div>
                     <p class="text-xs sm:text-sm text-gray-500 mt-0.5">Add, edit, or delete section instruments &amp; staff PINs</p>
                 </div>
             </div>
 
-            <button type="button" class="logout-trigger w-full sm:w-auto px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-rose-50 text-gray-700 hover:text-rose-600 font-semibold text-sm flex items-center justify-center gap-2 transition-all border border-transparent hover:border-rose-200">
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
-                </svg>
-                Logout
-            </button>
+            <div class="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
+                <button type="button" id="adminExportCsvBtn" class="flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all shadow-2xs" dir="ltr">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                    </svg>
+                    Export Excel Report
+                </button>
+                <button type="button" class="logout-trigger flex-1 sm:flex-none px-4 py-2.5 rounded-xl bg-gray-100 hover:bg-rose-50 text-gray-700 hover:text-rose-600 font-semibold text-sm flex items-center justify-center gap-2 transition-all border border-transparent hover:border-rose-200">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/>
+                    </svg>
+                    Logout
+                </button>
+            </div>
         </div>
 
         <!-- Admin Tabs -->
@@ -537,9 +604,92 @@
         let activeModalRequestId = null;
         let requestsUnsubscribe = null;
         let controlPollInterval = null;
+        let selectedPriority = "normal";
+        let isSoundEnabled = true;
+        let knownRequestIds = new Set();
+        let isInitialControlLoad = true;
 
         // DOM Helpers
         const $ = (id) => document.getElementById(id);
+
+        // Web Audio API Alert Chime for New Incoming Requests
+        function playNewRequestSound() {
+            if (!isSoundEnabled) return;
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (!AudioCtx) return;
+                const ctx = new AudioCtx();
+                const now = ctx.currentTime;
+
+                [880, 1174.66].forEach((freq, idx) => {
+                    const osc = ctx.createOscillator();
+                    const gain = ctx.createGain();
+                    osc.type = "sine";
+                    osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+                    gain.gain.setValueAtTime(0.001, now + idx * 0.14);
+                    gain.gain.exponentialRampToValueAtTime(0.22, now + idx * 0.14 + 0.03);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.35);
+                    osc.connect(gain);
+                    gain.connect(ctx.destination);
+                    osc.start(now + idx * 0.14);
+                    osc.stop(now + idx * 0.14 + 0.36);
+                });
+            } catch (e) {
+                console.warn("Audio alert blocked until user interaction:", e);
+            }
+        }
+
+        // Export Requests to CSV (Excel Compatible with UTF-8 BOM)
+        async function exportRequestsToCsv() {
+            try {
+                let rowsData = allRequests;
+                if ((!rowsData || rowsData.length === 0) && isDbReady) {
+                    const snap = await getDocs(getRequestsColRef());
+                    rowsData = [];
+                    snap.forEach(d => rowsData.push({ id: d.id, ...d.data() }));
+                    rowsData.sort((a, b) => (b.sequenceNumber || 0) - (a.sequenceNumber || 0));
+                }
+
+                if (!rowsData || rowsData.length === 0) {
+                    showToast("لا توجد طلبات لتصديرها حالياً • No requests to export", "info");
+                    return;
+                }
+
+                const headers = ["Request #", "Section", "Priority", "Status", "Requested By", "Riyadh Date & Time", "Instruments & Quantities", "Total Units", "Handled By"];
+                const csvLines = [headers.join(",")];
+
+                rowsData.forEach(r => {
+                    const itemsText = (r.items || []).map(i => `${i.name} (x${i.quantity})`).join(" | ");
+                    const totalUnits = (r.items || []).reduce((s, i) => s + (Number(i.quantity) || 0), 0);
+                    const line = [
+                        `#${r.sequenceNumber || ""}`,
+                        r.section || "",
+                        (r.priority || "normal").toUpperCase(),
+                        (r.status || "pending").toUpperCase(),
+                        `"${(r.requestedBy || "").replace(/"/g, '""')}"`,
+                        `"${(r.riyadhTimeDisplay || "").replace(/"/g, '""')}"`,
+                        `"${itemsText.replace(/"/g, '""')}"`,
+                        totalUnits,
+                        `"${(r.handledBy || "-").replace(/"/g, '""')}"`
+                    ];
+                    csvLines.push(line.join(","));
+                });
+
+                const blob = new Blob(["\uFEFF" + csvLines.join("\n")], { type: "text/csv;charset=utf-8;" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `CSSD-Requests-Report-${getRiyadhDateKey(new Date())}.csv`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                showToast("تم تصدير تقرير Excel بنجاح! • Report exported");
+            } catch (err) {
+                console.error("CSV export error:", err);
+                showToast("فشل تصدير التقرير", "error");
+            }
+        }
 
         function showToast(message, type = "success") {
             const banner = $("toastBanner");
@@ -858,6 +1008,7 @@
         function openSectionDetail(sectionCode) {
             currentSection = sectionCode;
             selectedItemsMap.clear();
+            setRequestPriority("normal");
             $("sectionPageTitle").textContent = `request-${sectionCode}`;
             $("sectionDetailUserName").textContent = currentUser?.name || "Staff";
             $("stepSelectInstrumentsBox").classList.remove("hidden");
@@ -865,6 +1016,24 @@
             renderSectionInstrumentsList();
             switchView("sectionDetailView");
         }
+
+        function setRequestPriority(priority) {
+            selectedPriority = priority;
+            const normalBtn = $("priorityNormalBtn");
+            const urgentBtn = $("priorityUrgentBtn");
+            if (!normalBtn || !urgentBtn) return;
+
+            if (priority === "urgent") {
+                urgentBtn.className = "px-4 py-2 rounded-xl bg-rose-600 text-white font-bold text-xs shadow-sm transition-all flex items-center gap-1.5";
+                normalBtn.className = "px-4 py-2 rounded-xl bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 font-bold text-xs transition-all";
+            } else {
+                normalBtn.className = "px-4 py-2 rounded-xl bg-teal-600 text-white font-bold text-xs shadow-2xs transition-all";
+                urgentBtn.className = "px-4 py-2 rounded-xl bg-white hover:bg-rose-50 text-gray-700 hover:text-rose-700 border border-gray-200 font-bold text-xs transition-all flex items-center gap-1.5";
+            }
+        }
+
+        $("priorityNormalBtn").addEventListener("click", () => setRequestPriority("normal"));
+        $("priorityUrgentBtn").addEventListener("click", () => setRequestPriority("urgent"));
 
         function renderSectionInstrumentsList() {
             const box = $("instrumentsScrollBox");
@@ -1005,6 +1174,7 @@
                 await addDoc(getRequestsColRef(), {
                     sequenceNumber: nextSeq,
                     section: currentSection,
+                    priority: selectedPriority,
                     requestedBy: currentUser?.name || "Staff",
                     requestedByPin: currentUser?.pin || "",
                     items: itemsArray,
@@ -1017,6 +1187,7 @@
 
                 showToast(`تم تسجيل الطلب #${nextSeq} في قاعدة البيانات بنجاح!`);
                 selectedItemsMap.clear();
+                setRequestPriority("normal");
                 openRequestPage();
             } catch (err) {
                 console.error("Submit request error:", err);
@@ -1037,9 +1208,24 @@
         // ==================== CONTROL PAGE (0.25s LIVE SYNC) ====================
         function openControlPage() {
             $("controlUserName").textContent = currentUser?.name || "Operator";
+            isInitialControlLoad = true;
+            knownRequestIds.clear();
             switchView("controlPageView");
             startControlSync();
         }
+
+        $("toggleSoundBtn").addEventListener("click", () => {
+            isSoundEnabled = !isSoundEnabled;
+            $("soundIcon").textContent = isSoundEnabled ? "🔔" : "🔕";
+            $("soundStatusLabel").textContent = isSoundEnabled ? "Sound ON" : "Muted";
+            $("toggleSoundBtn").className = isSoundEnabled
+                ? "flex-1 sm:flex-none px-3.5 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all"
+                : "flex-1 sm:flex-none px-3.5 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 border border-gray-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all";
+            if (isSoundEnabled) playNewRequestSound();
+        });
+
+        $("controlExportCsvBtn").addEventListener("click", exportRequestsToCsv);
+        $("adminExportCsvBtn").addEventListener("click", exportRequestsToCsv);
 
         function stopControlSync() {
             if (requestsUnsubscribe) {
@@ -1052,15 +1238,49 @@
             }
         }
 
+        function processIncomingRequestsList(list) {
+            // Detect brand-new incoming requests to trigger audio/visual alert
+            if (isInitialControlLoad) {
+                list.forEach(r => knownRequestIds.add(r.id));
+                isInitialControlLoad = false;
+            } else {
+                let hasBrandNew = false;
+                let latestNewReq = null;
+                list.forEach(r => {
+                    if (!knownRequestIds.has(r.id)) {
+                        knownRequestIds.add(r.id);
+                        if (r.status === "pending") {
+                            hasBrandNew = true;
+                            latestNewReq = r;
+                        }
+                    }
+                });
+                if (hasBrandNew && latestNewReq) {
+                    playNewRequestSound();
+                    const urgentPrefix = latestNewReq.priority === "urgent" ? "🚨 STAT URGENT " : "🔔 ";
+                    showToast(`${urgentPrefix}طلب جديد #${latestNewReq.sequenceNumber || ""} من قسم ${latestNewReq.section || ""}`, latestNewReq.priority === "urgent" ? "error" : "info");
+                }
+            }
+
+            // Sort: Urgent pending requests on top, then newest sequence number
+            list.sort((a, b) => {
+                const aUrgentPending = (a.priority === "urgent" && a.status === "pending") ? 1 : 0;
+                const bUrgentPending = (b.priority === "urgent" && b.status === "pending") ? 1 : 0;
+                if (bUrgentPending !== aUrgentPending) return bUrgentPending - aUrgentPending;
+                return (b.sequenceNumber || 0) - (a.sequenceNumber || 0) || (b.createdAtMs || 0) - (a.createdAtMs || 0);
+            });
+
+            allRequests = list;
+            renderControlRequests();
+        }
+
         async function fetchAndSyncRequests() {
             if (!isDbReady) return;
             try {
                 const snap = await getDocs(getRequestsColRef());
                 const list = [];
                 snap.forEach(d => list.push({ id: d.id, ...d.data() }));
-                list.sort((a, b) => (b.sequenceNumber || 0) - (a.sequenceNumber || 0) || (b.createdAtMs || 0) - (a.createdAtMs || 0));
-                allRequests = list;
-                renderControlRequests();
+                processIncomingRequestsList(list);
             } catch (err) {
                 console.warn("Control poll sync warning:", err);
             }
@@ -1072,9 +1292,7 @@
             requestsUnsubscribe = onSnapshot(getRequestsColRef(), (snap) => {
                 const list = [];
                 snap.forEach(d => list.push({ id: d.id, ...d.data() }));
-                list.sort((a, b) => (b.sequenceNumber || 0) - (a.sequenceNumber || 0) || (b.createdAtMs || 0) - (a.createdAtMs || 0));
-                allRequests = list;
-                renderControlRequests();
+                processIncomingRequestsList(list);
             });
 
             // High-frequency 0.25s (250ms) refresh loop
@@ -1151,12 +1369,15 @@
             container.innerHTML = "";
             filtered.forEach(req => {
                 const isNewToday = (req.riyadhDateKey ? req.riyadhDateKey === todayKey : isRequestToday(req));
+                const isUrgent = req.priority === "urgent";
                 const itemsSummary = (req.items || [])
                     .map(it => `<span class="px-2.5 py-1 rounded-lg bg-gray-100 text-gray-800 text-xs font-bold" dir="ltr">${it.name} <span class="text-teal-700 font-black">×${it.quantity}</span></span>`)
                     .join("");
 
                 const row = document.createElement("div");
-                row.className = "bg-white rounded-2xl shadow-xs hover:shadow-md border border-gray-200/80 hover:border-indigo-300 p-4 sm:px-6 transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-4 cursor-pointer";
+                row.className = isUrgent && req.status !== "completed"
+                    ? "bg-rose-50/60 rounded-2xl shadow-sm hover:shadow-md border-2 border-rose-400 p-4 sm:px-6 transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-4 cursor-pointer"
+                    : "bg-white rounded-2xl shadow-xs hover:shadow-md border border-gray-200/80 hover:border-indigo-300 p-4 sm:px-6 transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-4 cursor-pointer";
 
                 let actionBtnHtml = "";
                 if (req.status === "pending") {
@@ -1175,8 +1396,9 @@
                             <span class="px-3 py-1.5 rounded-xl bg-teal-600 text-white font-black text-sm">${req.section || "-"}</span>
                         </div>
                         <div>
-                            <div class="flex items-center gap-2">
+                            <div class="flex items-center gap-1.5 flex-wrap">
                                 <span class="font-extrabold text-sm text-gray-900">${req.requestedBy || "Staff"}</span>
+                                ${isUrgent ? `<span class="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black tracking-wider uppercase" dir="ltr">STAT</span>` : ""}
                                 ${isNewToday ? `<span class="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black tracking-wider uppercase animate-pulse" dir="ltr">NEW</span>` : ""}
                             </div>
                             <p class="text-[11px] font-medium text-gray-500 mt-0.5" dir="ltr">${req.riyadhTimeDisplay || ""}</p>
@@ -1238,9 +1460,11 @@
         function openRequestDetailsModal(req) {
             activeModalRequestId = req.id;
             const isNewToday = isRequestToday(req);
+            const isUrgent = req.priority === "urgent";
 
             $("detailModalNumber").textContent = `#${req.sequenceNumber || "-"}`;
             $("detailModalSection").textContent = req.section || "-";
+            $("detailModalUrgentBadge").classList.toggle("hidden", !isUrgent);
             $("detailModalNewBadge").classList.toggle("hidden", !isNewToday);
             $("detailModalStatusBadge").innerHTML = getStatusBadgeHtml(req.status);
             $("detailModalRequestedBy").textContent = req.requestedBy || "Staff";
@@ -1302,6 +1526,52 @@
             $("requestDetailsModal").classList.add("flex");
         }
 
+        // Print Sterilization Ticket for Active Request in Modal
+        $("printTicketBtn").addEventListener("click", () => {
+            if (!activeModalRequestId) return;
+            const req = allRequests.find(r => r.id === activeModalRequestId);
+            if (!req) return;
+
+            const printArea = $("printTicketArea");
+            const itemsRows = (req.items || []).map((item, idx) => `
+                <tr>
+                    <td style="border:1px solid #ccc;padding:6px;text-align:center;">${idx + 1}</td>
+                    <td style="border:1px solid #ccc;padding:6px;font-weight:bold;">${item.name}</td>
+                    <td style="border:1px solid #ccc;padding:6px;text-align:center;font-weight:bold;">${item.quantity}</td>
+                </tr>
+            `).join("");
+
+            printArea.innerHTML = `
+                <div style="max-width:380px;margin:0 auto;border:2px solid #000;border-radius:12px;padding:16px;font-family:Arial,sans-serif;" dir="ltr">
+                    <div style="text-align:center;border-bottom:2px dashed #000;padding-bottom:10px;margin-bottom:12px;">
+                        <h2 style="margin:0;font-size:18px;font-weight:900;">CSSD STERILIZATION TICKET</h2>
+                        <p style="margin:4px 0 0;font-size:22px;font-weight:900;">#${req.sequenceNumber || "-"} — SECTION ${req.section || "-"}</p>
+                        ${req.priority === "urgent" ? `<p style="margin:6px 0 0;background:#000;color:#fff;padding:3px 8px;display:inline-block;font-weight:900;font-size:12px;">*** STAT / URGENT ***</p>` : ""}
+                    </div>
+                    <div style="font-size:12px;margin-bottom:12px;line-height:1.6;">
+                        <div><strong>Requested By:</strong> ${req.requestedBy || "Staff"}</div>
+                        <div><strong>Time (Riyadh):</strong> ${req.riyadhTimeDisplay || "-"}</div>
+                        <div><strong>Status:</strong> ${(req.status || "pending").toUpperCase()}</div>
+                        ${req.handledBy ? `<div><strong>Operator:</strong> ${req.handledBy}</div>` : ""}
+                    </div>
+                    <table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:12px;">
+                        <thead>
+                            <tr style="background:#f3f4f6;">
+                                <th style="border:1px solid #ccc;padding:6px;">#</th>
+                                <th style="border:1px solid #ccc;padding:6px;text-align:left;">Instrument</th>
+                                <th style="border:1px solid #ccc;padding:6px;">Qty</th>
+                            </tr>
+                        </thead>
+                        <tbody>${itemsRows}</tbody>
+                    </table>
+                    <div style="text-align:center;font-size:11px;border-top:1px dashed #000;padding-top:8px;">
+                        Sterilization Requests Program • CSSD
+                    </div>
+                </div>
+            `;
+            window.print();
+        });
+
         $("closeRequestDetailsBtn").addEventListener("click", () => {
             activeModalRequestId = null;
             $("requestDetailsModal").classList.add("hidden");
@@ -1318,6 +1588,9 @@
 
         // ==================== ADMIN PANEL (9999) ====================
         function openAdminPanel() {
+            if (currentUser?.pin) {
+                $("adminBadgePinDisplay").textContent = `PIN: ${currentUser.pin}`;
+            }
             switchView("adminPanelView");
             renderAdminInstrumentsList();
             loadAdminUsers();
@@ -1423,7 +1696,7 @@
                         </div>
                         <div class="flex items-center gap-2">
                             <button type="button" class="edit-user-btn px-3 py-1.5 rounded-lg bg-white hover:bg-amber-50 border border-gray-200 text-amber-700 font-bold text-xs transition-all">Edit</button>
-                            ${u.pin !== "9999" ? `<button type="button" class="del-user-btn px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white font-bold text-xs transition-all">Delete</button>` : ""}
+                            ${u.id !== "admin_9999" ? `<button type="button" class="del-user-btn px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white font-bold text-xs transition-all">Delete</button>` : ""}
                         </div>
                     `;
                     row.querySelector(".edit-user-btn").addEventListener("click", () => {
@@ -1482,6 +1755,12 @@
 
                 if (docId) {
                     await updateDoc(doc(getUsersColRef(), docId), { name, pin, role });
+                    if (currentUser && currentUser.id === docId) {
+                        currentUser.name = name;
+                        currentUser.pin = pin;
+                        currentUser.role = role;
+                        $("adminBadgePinDisplay").textContent = `PIN: ${pin}`;
+                    }
                     showToast("تم تحديث بيانات الموظف في قاعدة البيانات");
                 } else {
                     await addDoc(getUsersColRef(), { name, pin, role, createdAt: serverTimestamp() });

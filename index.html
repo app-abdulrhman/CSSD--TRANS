@@ -440,7 +440,7 @@
         </div>
     </div>
 
-    <!-- ==================== 4. ADMIN PANEL VIEW (PIN: 9999) ==================== -->
+    <!-- ==================== 4. ADMIN PANEL VIEW (DATABASE-DRIVEN) ==================== -->
     <section id="adminPanelView" class="hidden w-full max-w-5xl fade-in">
         <!-- Admin Top Bar -->
         <div class="bg-white rounded-3xl shadow-sm border border-gray-100 p-5 sm:p-6 mb-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -454,7 +454,7 @@
                 <div>
                     <div class="flex items-center gap-2">
                         <h2 class="text-lg sm:text-xl font-extrabold text-gray-900">Admin Panel</h2>
-                        <span id="adminBadgePinDisplay" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">PIN: 9999</span>
+                        <span id="adminBadgePinDisplay" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">DB Admin</span>
                     </div>
                     <p class="text-xs sm:text-sm text-gray-500 mt-0.5">Add, edit, or delete section instruments &amp; staff PINs</p>
                 </div>
@@ -527,7 +527,7 @@
         <div id="adminUsersTab" class="hidden bg-white rounded-3xl shadow-sm border border-gray-100 p-6 sm:p-8">
             <div class="mb-6">
                 <h3 class="text-base sm:text-lg font-bold text-gray-900">Staff Accounts &amp; Permissions</h3>
-                <p class="text-xs text-gray-500 mt-0.5">Add new staff PINs or edit existing permissions</p>
+                <p class="text-xs text-gray-500 mt-0.5">Add new staff PINs or edit existing permissions (including Admin PIN)</p>
             </div>
 
             <!-- Add / Edit User Form -->
@@ -560,9 +560,8 @@
     <!-- ==================== FIREBASE & APP LOGIC ==================== -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import {
-            getFirestore,
             initializeFirestore,
             collection,
             doc,
@@ -785,8 +784,18 @@
                     console.warn("Anonymous auth skipped, continuing directly with Firestore:", authErr?.code || authErr);
                 }
 
-                // Real-time listener for Users collection
-                onSnapshot(getUsersColRef(), () => {
+                // Real-time listener for Users collection (keeps Admin PIN & staff live-synced)
+                onSnapshot(getUsersColRef(), (snap) => {
+                    if (currentUser) {
+                        snap.forEach(d => {
+                            if (d.id === currentUser.id) {
+                                currentUser = { id: d.id, ...d.data() };
+                                if ($("adminBadgePinDisplay") && currentUser.role === "admin") {
+                                    $("adminBadgePinDisplay").textContent = `PIN: ${currentUser.pin}`;
+                                }
+                            }
+                        });
+                    }
                     if (!$("adminPanelView").classList.contains("hidden") && !$("adminUsersTab").classList.contains("hidden")) {
                         loadAdminUsers();
                     }
@@ -815,11 +824,11 @@
                     console.error("Instruments snapshot error:", err);
                 });
 
-                // Ensure Admin PIN 9999 & initial documents exist in Firestore
-                const adminDocRef = doc(getUsersColRef(), "admin_9999");
-                const adminSnap = await getDoc(adminDocRef);
-                if (!adminSnap.exists()) {
-                    await setDoc(adminDocRef, {
+                // Bootstrap initial Admin account ONLY if no admin exists in database yet
+                const adminQuery = query(getUsersColRef(), where("role", "==", "admin"));
+                const existingAdmins = await getDocs(adminQuery);
+                if (existingAdmins.empty) {
+                    await setDoc(doc(getUsersColRef(), "admin_primary"), {
                         name: "System Admin",
                         pin: "9999",
                         role: "admin",
@@ -860,7 +869,7 @@
             }
         }
 
-        // ==================== LOGIN KEYPAD LOGIC ====================
+        // ==================== LOGIN KEYPAD LOGIC (100% DATABASE VERIFIED) ====================
         function updatePinDots() {
             const dots = document.querySelectorAll(".pin-dot");
             dots.forEach((dot, idx) => {
@@ -877,16 +886,7 @@
         async function verifyPinLogin(pin) {
             $("loginErrorBox").classList.add("hidden");
 
-            // Allow 9999 even if DB is still warming up
-            if (!isDbReady && pin === "9999") {
-                currentUser = { id: "admin_9999", name: "System Admin", pin: "9999", role: "admin" };
-                openAdminPanel();
-                enteredPin = "";
-                updatePinDots();
-                return;
-            }
-
-            if (!isDbReady) {
+            if (!isDbReady || !db) {
                 showToast("جاري الاتصال بقاعدة البيانات، انتظر لحظة...", "info");
                 enteredPin = "";
                 updatePinDots();
@@ -894,6 +894,7 @@
             }
 
             try {
+                // Verify PIN strictly against Firestore 'users' collection
                 const q = query(getUsersColRef(), where("pin", "==", pin));
                 const snap = await getDocs(q);
 
@@ -901,10 +902,6 @@
                 snap.forEach(docSnap => {
                     matchedUser = { id: docSnap.id, ...docSnap.data() };
                 });
-
-                if (!matchedUser && pin === "9999") {
-                    matchedUser = { id: "admin_9999", name: "System Admin", pin: "9999", role: "admin" };
-                }
 
                 if (!matchedUser) {
                     $("loginErrorBox").classList.remove("hidden");
@@ -929,7 +926,7 @@
                 }
             } catch (err) {
                 console.error("Login verification error:", err);
-                showToast("حدث خطأ أثناء التحقق من الرمز", "error");
+                showToast("حدث خطأ أثناء التحقق من الرمز في قاعدة البيانات", "error");
                 enteredPin = "";
                 updatePinDots();
             }
@@ -1044,7 +1041,7 @@
                 box.innerHTML = `
                     <div class="h-full flex flex-col items-center justify-center text-center p-6 text-gray-400">
                         <p class="text-sm font-bold text-gray-600">No instruments added for ${currentSection} yet</p>
-                        <p class="text-xs mt-1">Admin (9999) can add instruments for this section.</p>
+                        <p class="text-xs mt-1">Admin can add instruments for this section.</p>
                     </div>
                 `;
                 return;
@@ -1586,7 +1583,7 @@
             }
         });
 
-        // ==================== ADMIN PANEL (9999) ====================
+        // ==================== ADMIN PANEL (DATABASE-DRIVEN) ====================
         function openAdminPanel() {
             if (currentUser?.pin) {
                 $("adminBadgePinDisplay").textContent = `PIN: ${currentUser.pin}`;
@@ -1675,6 +1672,7 @@
                 const snap = await getDocs(getUsersColRef());
                 const users = [];
                 snap.forEach(d => users.push({ id: d.id, ...d.data() }));
+                const adminCount = users.filter(u => u.role === "admin").length;
 
                 if (users.length === 0) {
                     container.innerHTML = `<p class="text-sm text-gray-400 text-center py-6">No users registered.</p>`;
@@ -1684,6 +1682,7 @@
                 container.innerHTML = "";
                 users.forEach(u => {
                     const roleLabel = u.role === "admin" ? "Admin" : u.role === "special" ? "Control (Special)" : "Request (C1-C9)";
+                    const canDelete = !(u.role === "admin" && adminCount <= 1);
                     const row = document.createElement("div");
                     row.className = "p-4 rounded-2xl bg-gray-50 border border-gray-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3";
                     row.innerHTML = `
@@ -1696,7 +1695,7 @@
                         </div>
                         <div class="flex items-center gap-2">
                             <button type="button" class="edit-user-btn px-3 py-1.5 rounded-lg bg-white hover:bg-amber-50 border border-gray-200 text-amber-700 font-bold text-xs transition-all">Edit</button>
-                            ${u.id !== "admin_9999" ? `<button type="button" class="del-user-btn px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white font-bold text-xs transition-all">Delete</button>` : ""}
+                            ${canDelete ? `<button type="button" class="del-user-btn px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white font-bold text-xs transition-all">Delete</button>` : ""}
                         </div>
                     `;
                     row.querySelector(".edit-user-btn").addEventListener("click", () => {

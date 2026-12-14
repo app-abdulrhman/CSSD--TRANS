@@ -307,7 +307,7 @@
                         <h2 class="text-lg sm:text-xl font-extrabold text-gray-900">Control</h2>
                         <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-100 flex items-center gap-1.5" dir="ltr">
                             <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span>
-                            Live Sync 0.25s
+                            Live DB Sync
                         </span>
                     </div>
                     <p class="text-xs sm:text-sm text-gray-500 mt-0.5">Operator: <span id="controlUserName" class="font-semibold text-gray-800">Staff</span></p>
@@ -1189,332 +1189,185 @@
         let activeSectionFilter = "ALL";
         let activeModalRequestId = null;
         let requestsUnsubscribe = null;
-        let controlPollInterval = null;
         let selectedPriority = "normal";
         let isSoundEnabled = true;
         let knownRequestIds = new Set();
         let isInitialControlLoad = true;
 
-        // DOM Helpers
-        const $ = (id) => document.getElementById(id);
+        // ==================== FIRESTORE COLLECTION HELPERS ====================
+        const getUsersColRef = () => collection(db, 'artifacts', appId, 'public', 'data', 'users');
+        const getInstrumentsDocRef = (sec) => doc(db, 'artifacts', appId, 'public', 'data', 'instruments', sec);
+        const getRequestsColRef = () => collection(db, 'artifacts', appId, 'public', 'data', 'requests');
+        const getCounterDocRef = () => doc(db, 'artifacts', appId, 'public', 'data', 'metadata', 'request_counter');
 
-        // Web Audio API Alert Chime for New Incoming Requests
-        function playNewRequestSound() {
-            if (!isSoundEnabled) return;
-            try {
-                const AudioCtx = window.AudioContext || window.webkitAudioContext;
-                if (!AudioCtx) return;
-                const ctx = new AudioCtx();
-                const now = ctx.currentTime;
+        // ==================== UI & NOTIFICATION HELPERS ====================
+        function showToast(msg, type = "info") {
+            const banner = document.getElementById("toastBanner");
+            const icon = document.getElementById("toastIcon");
+            const text = document.getElementById("toastMessage");
+            if (!banner || !text) return;
 
-                [880, 1174.66].forEach((freq, idx) => {
-                    const osc = ctx.createOscillator();
-                    const gain = ctx.createGain();
-                    osc.type = "sine";
-                    osc.frequency.setValueAtTime(freq, now + idx * 0.14);
-                    gain.gain.setValueAtTime(0.001, now + idx * 0.14);
-                    gain.gain.exponentialRampToValueAtTime(0.22, now + idx * 0.14 + 0.03);
-                    gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.35);
-                    osc.connect(gain);
-                    gain.connect(ctx.destination);
-                    osc.start(now + idx * 0.14);
-                    osc.stop(now + idx * 0.14 + 0.36);
-                });
-            } catch (e) {
-                console.warn("Audio alert blocked until user interaction:", e);
-            }
-        }
-
-        // Export Requests to CSV (Excel Compatible with UTF-8 BOM)
-        async function exportRequestsToCsv() {
-            try {
-                let rowsData = allRequests;
-                if ((!rowsData || rowsData.length === 0) && isDbReady) {
-                    const snap = await getDocs(getRequestsColRef());
-                    rowsData = [];
-                    snap.forEach(d => rowsData.push({ id: d.id, ...d.data() }));
-                    rowsData.sort((a, b) => (b.sequenceNumber || 0) - (a.sequenceNumber || 0));
-                }
-
-                if (!rowsData || rowsData.length === 0) {
-                    showToast("لا توجد طلبات لتصديرها حالياً • No requests to export", "info");
-                    return;
-                }
-
-                const headers = ["Request #", "Section", "Priority", "Status", "Requested By", "Riyadh Date & Time", "Instruments & Quantities", "Total Units", "Handled By"];
-                const csvLines = [headers.join(",")];
-
-                rowsData.forEach(r => {
-                    const itemsText = (r.items || []).map(i => `${i.name} (x${i.quantity})`).join(" | ");
-                    const totalUnits = (r.items || []).reduce((s, i) => s + (Number(i.quantity) || 0), 0);
-                    const line = [
-                        `#${r.sequenceNumber || ""}`,
-                        r.section || "",
-                        (r.priority || "normal").toUpperCase(),
-                        (r.status || "pending").toUpperCase(),
-                        `"${(r.requestedBy || "").replace(/"/g, '""')}"`,
-                        `"${(r.riyadhTimeDisplay || "").replace(/"/g, '""')}"`,
-                        `"${itemsText.replace(/"/g, '""')}"`,
-                        totalUnits,
-                        `"${(r.handledBy || "-").replace(/"/g, '""')}"`
-                    ];
-                    csvLines.push(line.join(","));
-                });
-
-                const blob = new Blob(["\uFEFF" + csvLines.join("\n")], { type: "text/csv;charset=utf-8;" });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement("a");
-                a.href = url;
-                a.download = `CSSD-Requests-Report-${getRiyadhDateKey(new Date())}.csv`;
-                document.body.appendChild(a);
-                a.click();
-                document.body.removeChild(a);
-                URL.revokeObjectURL(url);
-                showToast("تم تصدير تقرير Excel بنجاح! • Report exported");
-            } catch (err) {
-                console.error("CSV export error:", err);
-                showToast("فشل تصدير التقرير", "error");
-            }
-        }
-
-        function showToast(message, type = "success") {
-            const banner = $("toastBanner");
-            const icon = $("toastIcon");
-            const msg = $("toastMessage");
-            if (!banner || !msg) return;
-
-            banner.className = "fixed top-5 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-5 py-3 rounded-2xl shadow-xl text-sm font-semibold transition-all duration-300";
-            if (type === "error") {
+            banner.className = "fixed top-5 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-5 py-3 rounded-2xl shadow-xl text-sm font-semibold transition-all duration-300 fade-in";
+            if (type === "success") {
+                banner.classList.add("bg-emerald-600", "text-white");
+                icon.textContent = "✅";
+            } else if (type === "error") {
                 banner.classList.add("bg-rose-600", "text-white");
                 icon.textContent = "⚠️";
-            } else if (type === "info") {
-                banner.classList.add("bg-indigo-600", "text-white");
-                icon.textContent = "ℹ️";
             } else {
-                banner.classList.add("bg-teal-600", "text-white");
-                icon.textContent = "✅";
+                banner.classList.add("bg-gray-900", "text-white");
+                icon.textContent = "ℹ️";
             }
-            msg.textContent = message;
+            text.textContent = msg;
             banner.classList.remove("hidden");
+
             clearTimeout(window._toastTimer);
             window._toastTimer = setTimeout(() => {
                 banner.classList.add("hidden");
-            }, 3000);
+            }, 3500);
         }
 
-        // Riyadh Clock & Date Helpers
-        function getRiyadhDateKey(dateObj = new Date()) {
-            return new Intl.DateTimeFormat("en-CA", {
-                timeZone: "Asia/Riyadh",
-                year: "numeric",
-                month: "2-digit",
-                day: "2-digit"
-            }).format(dateObj);
-        }
-
-        function formatRiyadhTime(dateObj = new Date()) {
-            return new Intl.DateTimeFormat("en-GB", {
-                timeZone: "Asia/Riyadh",
-                year: "numeric",
-                month: "2-digit",
-                day: "2-digit",
-                hour: "2-digit",
-                minute: "2-digit",
-                second: "2-digit",
-                hour12: true
-            }).format(dateObj);
-        }
-
-        function startRiyadhClock() {
-            const updateClock = () => {
-                const el = $("riyadhClockDisplay");
-                if (el) {
-                    el.textContent = new Intl.DateTimeFormat("en-GB", {
-                        timeZone: "Asia/Riyadh",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                        hour12: true
-                    }).format(new Date()) + " KSA";
-                }
-            };
-            updateClock();
-            setInterval(updateClock, 10000);
-        }
-
-        // Firestore Collection References
-        const getUsersColRef = () => collection(db, "artifacts", appId, "public", "data", "users");
-        const getInstrumentsDocRef = () => doc(db, "artifacts", appId, "public", "data", "config", "instruments");
-        const getRequestsColRef = () => collection(db, "artifacts", appId, "public", "data", "requests");
-        const getCounterDocRef = () => doc(db, "artifacts", appId, "public", "data", "config", "requestCounter");
-
-        function updateDbBadge(connected, text) {
-            const statusText = $("dbStatusText");
-            if (!statusText) return;
-            if (connected) {
-                statusText.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> <span class="text-emerald-600 font-semibold">${text || "Cloud Connected"}</span>`;
-            } else {
-                statusText.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-500"></span> <span class="text-rose-600 font-semibold">${text || "Connection Issue"}</span>`;
+        function formatRiyadhTime(ts) {
+            try {
+                const dateObj = ts?.toDate ? ts.toDate() : (ts ? new Date(ts) : new Date());
+                return new Intl.DateTimeFormat('en-GB', {
+                    timeZone: 'Asia/Riyadh',
+                    year: 'numeric',
+                    month: 'short',
+                    day: '2-digit',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                    hour12: true
+                }).format(dateObj);
+            } catch (e) {
+                return new Date().toLocaleTimeString();
             }
         }
 
-        // Initialize Firebase & Sync Users, Instruments, and Requests directly with Firestore
-        async function initFirebase() {
+        function updateRiyadhClock() {
+            const el = document.getElementById("riyadhClockDisplay");
+            if (!el) return;
             try {
-                const app = initializeApp(firebaseConfig);
-                auth = getAuth(app);
-                db = initializeFirestore(app, { experimentalForceLongPolling: true });
-                isDbReady = true;
+                el.textContent = new Intl.DateTimeFormat('en-US', {
+                    timeZone: 'Asia/Riyadh',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                    hour12: true
+                }).format(new Date()) + " (KSA)";
+            } catch (e) {
+                el.textContent = new Date().toLocaleTimeString();
+            }
+        }
+        setInterval(updateRiyadhClock, 1000);
+        updateRiyadhClock();
 
-                try {
-                    await signInAnonymously(auth);
-                } catch (authErr) {
-                    console.warn("Anonymous auth skipped, continuing directly with Firestore:", authErr?.code || authErr);
-                }
+        function playAlertBeep() {
+            if (!isSoundEnabled) return;
+            try {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                const ctx = new AudioCtx();
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = "sine";
+                osc.frequency.setValueAtTime(880, ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(1174.66, ctx.currentTime + 0.15);
+                gain.gain.setValueAtTime(0.25, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.45);
+            } catch (e) {
+                console.warn("Audio alert blocked:", e);
+            }
+        }
 
-                // Real-time listener for Users collection (keeps Admin PIN & staff live-synced)
-                onSnapshot(getUsersColRef(), (snap) => {
-                    if (currentUser) {
-                        snap.forEach(d => {
-                            if (d.id === currentUser.id) {
-                                currentUser = { id: d.id, ...d.data() };
-                                if ($("adminBadgePinDisplay") && currentUser.role === "admin") {
-                                    $("adminBadgePinDisplay").textContent = `PIN: ${currentUser.pin}`;
-                                }
-                            }
-                        });
-                    }
-                    if (!$("adminPanelView").classList.contains("hidden") && !$("adminUsersTab").classList.contains("hidden")) {
-                        loadAdminUsers();
-                    }
-                }, (err) => {
-                    console.error("Users snapshot error:", err);
-                });
+        function switchView(viewId) {
+            ["loginView", "requestPageView", "sectionDetailView", "controlPageView", "adminPanelView"].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.classList.add("hidden");
+            });
+            const target = document.getElementById(viewId);
+            if (target) target.classList.remove("hidden");
+        }
 
-                // Real-time listener for Instruments document
-                onSnapshot(getInstrumentsDocRef(), (snap) => {
-                    if (snap.exists()) {
-                        const data = snap.data();
-                        ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9"].forEach(sec => {
-                            instrumentsMap[sec] = Array.isArray(data[sec]) ? data[sec] : [];
-                        });
-                    }
-                    if (!$("adminPanelView").classList.contains("hidden")) {
-                        renderAdminInstrumentsList();
-                    }
-                    if (!$("sectionDetailView").classList.contains("hidden") && !$("stepSelectInstrumentsBox").classList.contains("hidden")) {
-                        renderSectionInstrumentsList();
-                    }
-                    if (!$("requestPageView").classList.contains("hidden")) {
-                        openRequestPage();
-                    }
-                }, (err) => {
-                    console.error("Instruments snapshot error:", err);
-                });
-
-                // Bootstrap initial Admin account ONLY if no admin exists in database yet
-                const adminQuery = query(getUsersColRef(), where("role", "==", "admin"));
-                const existingAdmins = await getDocs(adminQuery);
-                if (existingAdmins.empty) {
-                    await setDoc(doc(getUsersColRef(), "admin_primary"), {
+        // ==================== DATABASE BOOTSTRAP & SEEDING ====================
+        async function seedDatabaseDefaults() {
+            try {
+                // 1. Seed default Admin user ONLY if users collection is completely empty
+                const usersSnap = await getDocs(getUsersColRef());
+                if (usersSnap.empty) {
+                    await addDoc(getUsersColRef(), {
                         name: "System Admin",
                         pin: "9999",
                         role: "admin",
                         createdAt: serverTimestamp()
                     });
+                    await addDoc(getUsersColRef(), {
+                        name: "CSSD Control",
+                        pin: "1111",
+                        role: "special",
+                        createdAt: serverTimestamp()
+                    });
+                    await addDoc(getUsersColRef(), {
+                        name: "Clinic Staff",
+                        pin: "2222",
+                        role: "standard",
+                        createdAt: serverTimestamp()
+                    });
                 }
 
-                const instSnap = await getDoc(getInstrumentsDocRef());
-                if (!instSnap.exists()) {
-                    await setDoc(getInstrumentsDocRef(), instrumentsMap);
-                } else {
-                    const existingData = instSnap.data() || {};
-                    const currentC1 = Array.isArray(existingData.C1) ? existingData.C1 : [];
-                    const currentC2 = Array.isArray(existingData.C2) ? existingData.C2 : [];
-                    const currentC3 = Array.isArray(existingData.C3) ? existingData.C3 : [];
-                    const currentC4 = Array.isArray(existingData.C4) ? existingData.C4 : [];
-                    const currentC5 = Array.isArray(existingData.C5) ? existingData.C5 : [];
-                    const currentC6 = Array.isArray(existingData.C6) ? existingData.C6 : [];
-                    const currentC8 = Array.isArray(existingData.C8) ? existingData.C8 : [];
-                    const currentC9 = Array.isArray(existingData.C9) ? existingData.C9 : [];
-                    const updatesToSync = {};
-                    let needsMerge = false;
+                // 2. Seed instruments for C1..C9 if missing in Firestore
+                const defaultMap = {
+                    C1: DEFAULT_C1_INSTRUMENTS,
+                    C2: DEFAULT_C2_INSTRUMENTS,
+                    C3: DEFAULT_C3_INSTRUMENTS,
+                    C4: DEFAULT_C4_INSTRUMENTS,
+                    C5: DEFAULT_C5_INSTRUMENTS,
+                    C6: DEFAULT_C6_INSTRUMENTS,
+                    C7: [],
+                    C8: DEFAULT_C8_C9_INSTRUMENTS,
+                    C9: DEFAULT_C8_C9_INSTRUMENTS
+                };
 
-                    if (currentC1.length === 0 && DEFAULT_C1_INSTRUMENTS.length > 0) {
-                        instrumentsMap.C1 = [...DEFAULT_C1_INSTRUMENTS];
-                        updatesToSync.C1 = instrumentsMap.C1;
-                        needsMerge = true;
-                    }
-                    if (currentC2.length === 0 && DEFAULT_C2_INSTRUMENTS.length > 0) {
-                        instrumentsMap.C2 = [...DEFAULT_C2_INSTRUMENTS];
-                        updatesToSync.C2 = instrumentsMap.C2;
-                        needsMerge = true;
-                    }
-                    if (currentC3.length === 0 && DEFAULT_C3_INSTRUMENTS.length > 0) {
-                        instrumentsMap.C3 = [...DEFAULT_C3_INSTRUMENTS];
-                        updatesToSync.C3 = instrumentsMap.C3;
-                        needsMerge = true;
-                    }
-                    if (currentC4.length === 0 && DEFAULT_C4_INSTRUMENTS.length > 0) {
-                        instrumentsMap.C4 = [...DEFAULT_C4_INSTRUMENTS];
-                        updatesToSync.C4 = instrumentsMap.C4;
-                        needsMerge = true;
-                    }
-                    if (currentC5.length === 0 && DEFAULT_C5_INSTRUMENTS.length > 0) {
-                        instrumentsMap.C5 = [...DEFAULT_C5_INSTRUMENTS];
-                        updatesToSync.C5 = instrumentsMap.C5;
-                        needsMerge = true;
-                    }
-                    if (currentC6.length === 0 && DEFAULT_C6_INSTRUMENTS.length > 0) {
-                        instrumentsMap.C6 = [...DEFAULT_C6_INSTRUMENTS];
-                        updatesToSync.C6 = instrumentsMap.C6;
-                        needsMerge = true;
-                    }
-                    if (currentC8.length === 0 && DEFAULT_C8_C9_INSTRUMENTS.length > 0) {
-                        instrumentsMap.C8 = [...DEFAULT_C8_C9_INSTRUMENTS];
-                        updatesToSync.C8 = instrumentsMap.C8;
-                        needsMerge = true;
-                    }
-                    if (currentC9.length === 0 && DEFAULT_C8_C9_INSTRUMENTS.length > 0) {
-                        instrumentsMap.C9 = [...DEFAULT_C8_C9_INSTRUMENTS];
-                        updatesToSync.C9 = instrumentsMap.C9;
-                        needsMerge = true;
-                    }
-                    if (needsMerge) {
-                        await setDoc(getInstrumentsDocRef(), updatesToSync, { merge: true });
+                for (const sec of ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9"]) {
+                    const docRef = getInstrumentsDocRef(sec);
+                    const snap = await getDoc(docRef);
+                    if (!snap.exists()) {
+                        await setDoc(docRef, { items: defaultMap[sec] || [] });
+                        instrumentsMap[sec] = [...(defaultMap[sec] || [])];
+                    } else {
+                        const data = snap.data();
+                        instrumentsMap[sec] = Array.isArray(data.items) ? data.items : [];
                     }
                 }
-
-                updateDbBadge(true, "Cloud Connected (cssd-sys-trans)");
             } catch (err) {
-                console.error("Firebase init error:", err);
-                const isPermissionErr = err?.code === "permission-denied";
-                updateDbBadge(false, isPermissionErr ? "Permission Denied (Publish Rules)" : "Offline / Check Rules");
-                showToast(
-                    isPermissionErr
-                        ? "قاعدة البيانات مقفلة! اضغط Publish في صفحة Rules داخل Firebase"
-                        : "تعذر الاتصال بقاعدة البيانات، تأكد من تفعيل Firestore Rules",
-                    "error"
-                );
+                console.error("Seeding check error:", err);
             }
         }
 
-        // View Navigation
-        function switchView(viewId) {
-            ["loginView", "requestPageView", "sectionDetailView", "controlPageView", "adminPanelView"].forEach(id => {
-                const el = $(id);
-                if (el) el.classList.add("hidden");
+        function listenToInstrumentsChanges() {
+            ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9"].forEach(sec => {
+                onSnapshot(getInstrumentsDocRef(sec), (snap) => {
+                    if (snap.exists()) {
+                        const data = snap.data();
+                        instrumentsMap[sec] = Array.isArray(data.items) ? data.items : [];
+                        if (!document.getElementById("sectionDetailView").classList.contains("hidden") && currentSection === sec) {
+                            renderInstrumentsSelectionList();
+                        }
+                        if (!document.getElementById("adminPanelView").classList.contains("hidden") && document.getElementById("adminSectionSelect").value === sec) {
+                            renderAdminInstruments();
+                        }
+                    }
+                });
             });
-            const target = $(viewId);
-            if (target) target.classList.remove("hidden");
-
-            if (viewId !== "controlPageView") {
-                stopControlSync();
-            }
         }
 
-        // ==================== LOGIN KEYPAD LOGIC (100% DATABASE VERIFIED) ====================
+        // ==================== LOGIN & KEYPAD LOGIC ====================
         function updatePinDots() {
-            const dots = document.querySelectorAll(".pin-dot");
+            const dots = document.querySelectorAll("#pinDotsContainer .pin-dot");
             dots.forEach((dot, idx) => {
                 if (idx < enteredPin.length) {
                     dot.classList.remove("border-gray-300", "bg-transparent");
@@ -1526,50 +1379,59 @@
             });
         }
 
-        async function verifyPinLogin(pin) {
-            $("loginErrorBox").classList.add("hidden");
+        async function verifyPinAndLogin(pin) {
+            const errBox = document.getElementById("loginErrorBox");
+            const dotsBox = document.getElementById("pinDotsContainer");
+            errBox.classList.add("hidden");
 
-            if (!isDbReady || !db) {
-                showToast("جاري الاتصال بقاعدة البيانات، انتظر لحظة...", "info");
+            if (!isDbReady) {
+                errBox.textContent = "Database is still connecting, please wait...";
+                errBox.classList.remove("hidden");
                 enteredPin = "";
                 updatePinDots();
                 return;
             }
 
             try {
-                // Verify PIN strictly against Firestore 'users' collection
+                // Query Firestore directly so any Admin/Staff PIN update takes effect immediately
                 const q = query(getUsersColRef(), where("pin", "==", pin));
                 const snap = await getDocs(q);
 
-                let matchedUser = null;
-                snap.forEach(docSnap => {
-                    matchedUser = { id: docSnap.id, ...docSnap.data() };
-                });
-
-                if (!matchedUser) {
-                    $("loginErrorBox").classList.remove("hidden");
-                    const container = $("pinDotsContainer");
-                    container.classList.add("shake-anim");
-                    setTimeout(() => container.classList.remove("shake-anim"), 450);
+                if (snap.empty) {
+                    errBox.textContent = "Invalid PIN code. Please try again.";
+                    errBox.classList.remove("hidden");
+                    dotsBox.classList.add("shake-anim");
+                    setTimeout(() => dotsBox.classList.remove("shake-anim"), 450);
                     enteredPin = "";
                     updatePinDots();
                     return;
                 }
 
-                currentUser = matchedUser;
+                const userDoc = snap.docs[0];
+                currentUser = { id: userDoc.id, ...userDoc.data() };
                 enteredPin = "";
                 updatePinDots();
 
-                if (matchedUser.role === "admin") {
-                    openAdminPanel();
-                } else if (matchedUser.role === "special") {
-                    openControlPage();
+                if (currentUser.role === "admin") {
+                    document.getElementById("adminBadgePinDisplay").textContent = `Admin: ${currentUser.name}`;
+                    switchView("adminPanelView");
+                    renderAdminInstruments();
+                    loadAdminUsers();
+                } else if (currentUser.role === "special") {
+                    document.getElementById("controlUserName").textContent = currentUser.name;
+                    isInitialControlLoad = true;
+                    knownRequestIds.clear();
+                    switchView("controlPageView");
+                    startControlSync();
                 } else {
-                    openRequestPage();
+                    document.getElementById("requestUserName").textContent = currentUser.name;
+                    renderSectionsGrid();
+                    switchView("requestPageView");
                 }
             } catch (err) {
-                console.error("Login verification error:", err);
-                showToast("حدث خطأ أثناء التحقق من الرمز في قاعدة البيانات", "error");
+                console.error("Login error:", err);
+                errBox.textContent = "Error verifying PIN. Check connection.";
+                errBox.classList.remove("hidden");
                 enteredPin = "";
                 updatePinDots();
             }
@@ -1577,34 +1439,33 @@
 
         document.querySelectorAll(".num-btn").forEach(btn => {
             btn.addEventListener("click", () => {
-                if (enteredPin.length >= 4) return;
-                enteredPin += btn.dataset.num;
-                updatePinDots();
-                if (enteredPin.length === 4) {
-                    verifyPinLogin(enteredPin);
+                if (enteredPin.length < 4) {
+                    enteredPin += btn.dataset.num;
+                    updatePinDots();
+                    if (enteredPin.length === 4) {
+                        verifyPinAndLogin(enteredPin);
+                    }
                 }
             });
         });
 
-        $("clearPinBtn").addEventListener("click", () => {
+        document.getElementById("clearPinBtn").addEventListener("click", () => {
             enteredPin = "";
-            $("loginErrorBox").classList.add("hidden");
             updatePinDots();
+            document.getElementById("loginErrorBox").classList.add("hidden");
         });
 
-        $("backspacePinBtn").addEventListener("click", () => {
+        document.getElementById("backspacePinBtn").addEventListener("click", () => {
             enteredPin = enteredPin.slice(0, -1);
-            $("loginErrorBox").classList.add("hidden");
             updatePinDots();
         });
 
-        // Keyboard support for PIN
         document.addEventListener("keydown", (e) => {
-            if ($("loginView").classList.contains("hidden")) return;
-            if (e.key >= "0" && e.key <= "9" && enteredPin.length < 4) {
+            if (document.getElementById("loginView").classList.contains("hidden")) return;
+            if (/^\d$/.test(e.key) && enteredPin.length < 4) {
                 enteredPin += e.key;
                 updatePinDots();
-                if (enteredPin.length === 4) verifyPinLogin(enteredPin);
+                if (enteredPin.length === 4) verifyPinAndLogin(enteredPin);
             } else if (e.key === "Backspace") {
                 enteredPin = enteredPin.slice(0, -1);
                 updatePinDots();
@@ -1614,9 +1475,9 @@
             }
         });
 
-        // Logout buttons
         document.querySelectorAll(".logout-trigger").forEach(btn => {
             btn.addEventListener("click", () => {
+                stopControlSync();
                 currentUser = null;
                 enteredPin = "";
                 selectedItemsMap.clear();
@@ -1625,68 +1486,54 @@
             });
         });
 
-        // ==================== REQUEST PAGE (C1 - C9) ====================
-        function openRequestPage() {
-            $("requestUserName").textContent = currentUser?.name || "Staff";
-            const grid = $("sectionsGrid");
+        // ==================== REQUESTER SECTIONS & INSTRUMENTS FLOW ====================
+        function renderSectionsGrid() {
+            const grid = document.getElementById("sectionsGrid");
             grid.innerHTML = "";
             ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9"].forEach(sec => {
                 const count = (instrumentsMap[sec] || []).length;
-                const card = document.createElement("button");
-                card.type = "button";
-                card.className = "group p-5 sm:p-6 rounded-2xl bg-[#f8fafc] hover:bg-teal-600 border-2 border-gray-200/80 hover:border-teal-600 transition-all duration-200 flex flex-col items-center justify-center gap-2 shadow-2xs active:scale-95";
-                card.innerHTML = `
-                    <span class="text-2xl sm:text-3xl font-black text-teal-700 group-hover:text-white transition-colors">${sec}</span>
-                    <span class="text-xs font-semibold text-gray-500 group-hover:text-teal-100 transition-colors">${count} Instruments</span>
+                const btn = document.createElement("button");
+                btn.type = "button";
+                btn.className = "group p-5 sm:p-6 rounded-2xl bg-gray-50 hover:bg-teal-600 border border-gray-200/90 hover:border-teal-600 text-left transition-all shadow-2xs hover:shadow-md active:scale-[0.98] flex flex-col justify-between";
+                btn.innerHTML = `
+                    <div class="flex items-center justify-between w-full mb-3">
+                        <span class="text-2xl sm:text-3xl font-black text-gray-900 group-hover:text-white transition-colors">${sec}</span>
+                        <span class="w-9 h-9 rounded-xl bg-white group-hover:bg-teal-500 text-teal-600 group-hover:text-white flex items-center justify-center transition-colors shadow-2xs">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+                            </svg>
+                        </span>
+                    </div>
+                    <div class="text-xs font-semibold text-gray-500 group-hover:text-teal-100 transition-colors">
+                        ${count} Instruments
+                    </div>
                 `;
-                card.addEventListener("click", () => openSectionDetail(sec));
-                grid.appendChild(card);
+                btn.addEventListener("click", () => openSectionRequest(sec));
+                grid.appendChild(btn);
             });
-            switchView("requestPageView");
         }
 
-        function openSectionDetail(sectionCode) {
-            currentSection = sectionCode;
+        function openSectionRequest(sec) {
+            currentSection = sec;
             selectedItemsMap.clear();
-            setRequestPriority("normal");
-            $("sectionPageTitle").textContent = `request-${sectionCode}`;
-            $("sectionDetailUserName").textContent = currentUser?.name || "Staff";
-            $("stepSelectInstrumentsBox").classList.remove("hidden");
-            $("stepQuantitiesBox").classList.add("hidden");
-            renderSectionInstrumentsList();
+            selectedPriority = "normal";
+            updatePriorityButtonsUI();
+            document.getElementById("sectionPageTitle").textContent = `request-${sec}`;
+            document.getElementById("sectionDetailUserName").textContent = currentUser?.name || "Staff";
+            document.getElementById("stepSelectInstrumentsBox").classList.remove("hidden");
+            document.getElementById("stepQuantitiesBox").classList.add("hidden");
+            renderInstrumentsSelectionList();
             switchView("sectionDetailView");
         }
 
-        function setRequestPriority(priority) {
-            selectedPriority = priority;
-            const normalBtn = $("priorityNormalBtn");
-            const urgentBtn = $("priorityUrgentBtn");
-            if (!normalBtn || !urgentBtn) return;
-
-            if (priority === "urgent") {
-                urgentBtn.className = "px-4 py-2 rounded-xl bg-rose-600 text-white font-bold text-xs shadow-sm transition-all flex items-center gap-1.5";
-                normalBtn.className = "px-4 py-2 rounded-xl bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 font-bold text-xs transition-all";
-            } else {
-                normalBtn.className = "px-4 py-2 rounded-xl bg-teal-600 text-white font-bold text-xs shadow-2xs transition-all";
-                urgentBtn.className = "px-4 py-2 rounded-xl bg-white hover:bg-rose-50 text-gray-700 hover:text-rose-700 border border-gray-200 font-bold text-xs transition-all flex items-center gap-1.5";
-            }
-        }
-
-        $("priorityNormalBtn").addEventListener("click", () => setRequestPriority("normal"));
-        $("priorityUrgentBtn").addEventListener("click", () => setRequestPriority("urgent"));
-
-        function renderSectionInstrumentsList() {
-            const box = $("instrumentsScrollBox");
+        function renderInstrumentsSelectionList() {
+            const box = document.getElementById("instrumentsScrollBox");
+            const badge = document.getElementById("selectedCountBadge");
             const items = instrumentsMap[currentSection] || [];
-            $("selectedCountBadge").textContent = `Selected: ${selectedItemsMap.size}`;
+            badge.textContent = `Selected: ${selectedItemsMap.size}`;
 
             if (items.length === 0) {
-                box.innerHTML = `
-                    <div class="h-full flex flex-col items-center justify-center text-center p-6 text-gray-400">
-                        <p class="text-sm font-bold text-gray-600">No instruments added for ${currentSection} yet</p>
-                        <p class="text-xs mt-1">Admin can add instruments for this section.</p>
-                    </div>
-                `;
+                box.innerHTML = `<div class="py-12 text-center text-sm text-gray-400 font-semibold">No instruments registered for ${currentSection} yet.</div>`;
                 return;
             }
 
@@ -1695,19 +1542,18 @@
                 const isSelected = selectedItemsMap.has(itemName);
                 const row = document.createElement("button");
                 row.type = "button";
-                row.className = `w-full px-4 py-3.5 rounded-xl border-2 text-left flex items-center justify-between transition-all ${
+                row.dir = "ltr";
+                row.className = `w-full px-4 py-3.5 rounded-xl border text-left font-bold text-xs sm:text-sm transition-all flex items-center justify-between gap-3 ${
                     isSelected
-                        ? "bg-teal-50 border-teal-600 text-teal-900 shadow-2xs"
-                        : "bg-white border-gray-200 hover:border-teal-300 text-gray-800"
+                        ? "bg-teal-50 border-teal-500 text-teal-900 shadow-2xs"
+                        : "bg-white hover:bg-gray-50 border-gray-200 text-gray-800"
                 }`;
                 row.innerHTML = `
-                    <span class="font-bold text-sm sm:text-base" dir="ltr">${itemName}</span>
-                    <span class="w-6 h-6 rounded-lg flex items-center justify-center border ${
-                        isSelected ? "bg-teal-600 border-teal-600 text-white" : "border-gray-300 bg-gray-50 text-transparent"
+                    <span class="leading-snug">${itemName}</span>
+                    <span class="w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition-all ${
+                        isSelected ? "bg-teal-600 text-white" : "border-2 border-gray-300 bg-gray-50"
                     }">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/>
-                        </svg>
+                        ${isSelected ? `<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>` : ""}
                     </span>
                 `;
                 row.addEventListener("click", () => {
@@ -1716,291 +1562,251 @@
                     } else {
                         selectedItemsMap.set(itemName, 1);
                     }
-                    renderSectionInstrumentsList();
+                    renderInstrumentsSelectionList();
                 });
                 box.appendChild(row);
             });
         }
 
-        $("backToSectionsBtn").addEventListener("click", () => {
-            openRequestPage();
+        document.getElementById("backToSectionsBtn").addEventListener("click", () => {
+            renderSectionsGrid();
+            switchView("requestPageView");
         });
 
-        $("nextStepBtn").addEventListener("click", () => {
+        document.getElementById("nextStepBtn").addEventListener("click", () => {
             if (selectedItemsMap.size === 0) {
-                showToast("يرجى اختيار أداة واحدة على الأقل • Select at least 1 instrument", "error");
+                showToast("Please select at least one instrument first.", "error");
                 return;
             }
             renderQuantitiesStep();
-            $("stepSelectInstrumentsBox").classList.add("hidden");
-            $("stepQuantitiesBox").classList.remove("hidden");
+            document.getElementById("stepSelectInstrumentsBox").classList.add("hidden");
+            document.getElementById("stepQuantitiesBox").classList.remove("hidden");
         });
 
-        $("backToSelectionStepBtn").addEventListener("click", () => {
-            $("stepQuantitiesBox").classList.add("hidden");
-            $("stepSelectInstrumentsBox").classList.remove("hidden");
-            renderSectionInstrumentsList();
+        document.getElementById("backToSelectionStepBtn").addEventListener("click", () => {
+            document.getElementById("stepQuantitiesBox").classList.add("hidden");
+            document.getElementById("stepSelectInstrumentsBox").classList.remove("hidden");
         });
 
         function renderQuantitiesStep() {
-            const list = $("selectedQuantitiesList");
+            const list = document.getElementById("selectedQuantitiesList");
             list.innerHTML = "";
-            selectedItemsMap.forEach((qty, itemName) => {
+            selectedItemsMap.forEach((qty, name) => {
                 const row = document.createElement("div");
-                row.className = "p-3.5 sm:p-4 rounded-xl bg-white border border-gray-200 flex items-center justify-between gap-3";
+                row.dir = "ltr";
+                row.className = "bg-white rounded-xl border border-gray-200 p-3.5 flex items-center justify-between gap-3";
                 row.innerHTML = `
-                    <span class="font-bold text-sm sm:text-base text-gray-900 flex-1" dir="ltr">${itemName}</span>
-                    <div class="flex items-center gap-2" dir="ltr">
+                    <span class="font-bold text-xs sm:text-sm text-gray-800 flex-1">${name}</span>
+                    <div class="flex items-center gap-2 shrink-0">
                         <button type="button" class="dec-qty w-9 h-9 rounded-xl bg-gray-100 hover:bg-rose-100 text-gray-800 hover:text-rose-700 font-black text-lg flex items-center justify-center transition-all">-</button>
-                        <input type="number" min="1" value="${qty}" class="qty-input w-14 h-9 rounded-xl border border-gray-200 text-center font-extrabold text-sm text-teal-700 outline-none focus:border-teal-500">
+                        <input type="number" min="1" max="99" value="${qty}" class="qty-input w-12 h-9 text-center rounded-xl border border-gray-200 font-extrabold text-sm text-teal-700 outline-none">
                         <button type="button" class="inc-qty w-9 h-9 rounded-xl bg-teal-50 hover:bg-teal-600 text-teal-700 hover:text-white font-black text-lg flex items-center justify-center transition-all">+</button>
                     </div>
                 `;
-                const input = row.querySelector(".qty-input");
+                const inputEl = row.querySelector(".qty-input");
                 row.querySelector(".dec-qty").addEventListener("click", () => {
-                    const current = Math.max(1, (selectedItemsMap.get(itemName) || 1) - 1);
-                    selectedItemsMap.set(itemName, current);
-                    input.value = current;
+                    const current = Math.max(1, (selectedItemsMap.get(name) || 1) - 1);
+                    selectedItemsMap.set(name, current);
+                    inputEl.value = current;
                 });
                 row.querySelector(".inc-qty").addEventListener("click", () => {
-                    const current = (selectedItemsMap.get(itemName) || 1) + 1;
-                    selectedItemsMap.set(itemName, current);
-                    input.value = current;
+                    const current = Math.min(99, (selectedItemsMap.get(name) || 1) + 1);
+                    selectedItemsMap.set(name, current);
+                    inputEl.value = current;
                 });
-                input.addEventListener("change", () => {
-                    const val = Math.max(1, parseInt(input.value, 10) || 1);
-                    selectedItemsMap.set(itemName, val);
-                    input.value = val;
+                inputEl.addEventListener("change", () => {
+                    const val = Math.max(1, Math.min(99, parseInt(inputEl.value, 10) || 1));
+                    selectedItemsMap.set(name, val);
+                    inputEl.value = val;
                 });
                 list.appendChild(row);
             });
         }
 
-        // Submit Request with Unified Sequential Number & Loading State
-        $("submitRequestBtn").addEventListener("click", async () => {
-            if (selectedItemsMap.size === 0 || !db) return;
+        function updatePriorityButtonsUI() {
+            const normalBtn = document.getElementById("priorityNormalBtn");
+            const urgentBtn = document.getElementById("priorityUrgentBtn");
+            if (selectedPriority === "urgent") {
+                urgentBtn.className = "px-4 py-2 rounded-xl bg-rose-600 text-white font-bold text-xs shadow-2xs transition-all flex items-center gap-1.5";
+                normalBtn.className = "px-4 py-2 rounded-xl bg-white hover:bg-gray-100 text-gray-700 border border-gray-200 font-bold text-xs transition-all";
+            } else {
+                normalBtn.className = "px-4 py-2 rounded-xl bg-teal-600 text-white font-bold text-xs shadow-2xs transition-all";
+                urgentBtn.className = "px-4 py-2 rounded-xl bg-white hover:bg-rose-50 text-gray-700 hover:text-rose-700 border border-gray-200 font-bold text-xs transition-all flex items-center gap-1.5";
+            }
+        }
 
-            const btn = $("submitRequestBtn");
-            const overlay = $("sendingLoadingOverlay");
-            const icon = $("submitRequestIcon");
-            const spinner = $("submitRequestSpinner");
-            const btnText = $("submitRequestBtnText");
+        document.getElementById("priorityNormalBtn").addEventListener("click", () => {
+            selectedPriority = "normal";
+            updatePriorityButtonsUI();
+        });
+        document.getElementById("priorityUrgentBtn").addEventListener("click", () => {
+            selectedPriority = "urgent";
+            updatePriorityButtonsUI();
+        });
 
-            btn.disabled = true;
-            icon.classList.add("hidden");
-            spinner.classList.remove("hidden");
-            btnText.textContent = "جاري الإرسال • Sending...";
+        document.getElementById("submitRequestBtn").addEventListener("click", async () => {
+            if (selectedItemsMap.size === 0) return;
+            const overlay = document.getElementById("sendingLoadingOverlay");
+            const submitBtn = document.getElementById("submitRequestBtn");
             overlay.classList.remove("hidden");
             overlay.classList.add("flex");
+            submitBtn.disabled = true;
 
             try {
+                // Sequential order number via Firestore Transaction
+                const nextOrderNumber = await runTransaction(db, async (transaction) => {
+                    const cRef = getCounterDocRef();
+                    const cSnap = await transaction.get(cRef);
+                    let nextNum = 1;
+                    if (cSnap.exists() && typeof cSnap.data().lastNumber === "number") {
+                        nextNum = cSnap.data().lastNumber + 1;
+                    }
+                    transaction.set(cRef, { lastNumber: nextNum }, { merge: true });
+                    return nextNum;
+                });
+
                 const itemsArray = [];
                 selectedItemsMap.forEach((quantity, name) => {
                     itemsArray.push({ name, quantity });
                 });
 
-                // Unified atomic sequential counter across all sections (C1..C9)
-                let nextSeq = 1;
-                await runTransaction(db, async (transaction) => {
-                    const counterRef = getCounterDocRef();
-                    const counterSnap = await transaction.get(counterRef);
-                    if (counterSnap.exists() && typeof counterSnap.data().lastNumber === "number") {
-                        nextSeq = counterSnap.data().lastNumber + 1;
-                    }
-                    transaction.set(counterRef, { lastNumber: nextSeq }, { merge: true });
-                });
-
-                const now = new Date();
                 await addDoc(getRequestsColRef(), {
-                    sequenceNumber: nextSeq,
+                    orderNumber: nextOrderNumber,
                     section: currentSection,
-                    priority: selectedPriority,
                     requestedBy: currentUser?.name || "Staff",
                     requestedByPin: currentUser?.pin || "",
-                    items: itemsArray,
+                    priority: selectedPriority,
                     status: "pending",
-                    riyadhDateKey: getRiyadhDateKey(now),
-                    riyadhTimeDisplay: formatRiyadhTime(now),
-                    createdAtMs: now.getTime(),
-                    createdAt: serverTimestamp()
+                    items: itemsArray,
+                    createdAt: serverTimestamp(),
+                    createdAtMs: Date.now()
                 });
 
-                showToast(`تم تسجيل الطلب #${nextSeq} في قاعدة البيانات بنجاح!`);
+                showToast(`تم إرسال الطلب #${nextOrderNumber} بنجاح!`, "success");
                 selectedItemsMap.clear();
-                setRequestPriority("normal");
-                openRequestPage();
+                renderSectionsGrid();
+                switchView("requestPageView");
             } catch (err) {
-                console.error("Submit request error:", err);
-                const msg = err?.code === "permission-denied"
-                    ? "مرفوض من قاعدة البيانات! تأكد من نشر Rules في Firebase"
-                    : "فشل تسجيل الطلب في قاعدة البيانات: " + (err?.message || "");
-                showToast(msg, "error");
+                console.error("Submit request failed:", err);
+                showToast("حدث خطأ أثناء إرسال الطلب، حاول مرة أخرى.", "error");
             } finally {
-                btn.disabled = false;
-                icon.classList.remove("hidden");
-                spinner.classList.add("hidden");
-                btnText.textContent = "إرسال الطلب • Submit Request";
                 overlay.classList.add("hidden");
                 overlay.classList.remove("flex");
+                submitBtn.disabled = false;
             }
         });
 
-        // ==================== CONTROL PAGE (0.25s LIVE SYNC) ====================
-        function openControlPage() {
-            $("controlUserName").textContent = currentUser?.name || "Operator";
-            isInitialControlLoad = true;
-            knownRequestIds.clear();
-            switchView("controlPageView");
-            startControlSync();
-        }
-
-        $("toggleSoundBtn").addEventListener("click", () => {
-            isSoundEnabled = !isSoundEnabled;
-            $("soundIcon").textContent = isSoundEnabled ? "🔔" : "🔕";
-            $("soundStatusLabel").textContent = isSoundEnabled ? "Sound ON" : "Muted";
-            $("toggleSoundBtn").className = isSoundEnabled
-                ? "flex-1 sm:flex-none px-3.5 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all"
-                : "flex-1 sm:flex-none px-3.5 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 border border-gray-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all";
-            if (isSoundEnabled) playNewRequestSound();
-        });
-
-        $("controlExportCsvBtn").addEventListener("click", exportRequestsToCsv);
-        $("adminExportCsvBtn").addEventListener("click", exportRequestsToCsv);
-
+        // ==================== CONTROL PAGE (EVENT-DRIVEN REAL-TIME SYNC) ====================
         function stopControlSync() {
             if (requestsUnsubscribe) {
                 requestsUnsubscribe();
                 requestsUnsubscribe = null;
             }
-            if (controlPollInterval) {
-                clearInterval(controlPollInterval);
-                controlPollInterval = null;
-            }
         }
 
         function processIncomingRequestsList(list) {
-            // Detect brand-new incoming requests to trigger audio/visual alert
+            // Sort by urgent pending first, then newest orderNumber
+            list.sort((a, b) => (b.orderNumber || 0) - (a.orderNumber || 0));
+
             if (isInitialControlLoad) {
                 list.forEach(r => knownRequestIds.add(r.id));
                 isInitialControlLoad = false;
             } else {
                 let hasBrandNew = false;
-                let latestNewReq = null;
                 list.forEach(r => {
                     if (!knownRequestIds.has(r.id)) {
                         knownRequestIds.add(r.id);
-                        if (r.status === "pending") {
-                            hasBrandNew = true;
-                            latestNewReq = r;
-                        }
+                        r._isBrandNew = true;
+                        hasBrandNew = true;
                     }
                 });
-                if (hasBrandNew && latestNewReq) {
-                    playNewRequestSound();
-                    const urgentPrefix = latestNewReq.priority === "urgent" ? "🚨 STAT URGENT " : "🔔 ";
-                    showToast(`${urgentPrefix}طلب جديد #${latestNewReq.sequenceNumber || ""} من قسم ${latestNewReq.section || ""}`, latestNewReq.priority === "urgent" ? "error" : "info");
+                if (hasBrandNew) {
+                    playAlertBeep();
+                    showToast("وصل طلب تعقيم جديد إلى قاعدة البيانات!", "info");
                 }
             }
 
-            // Sort: Urgent pending requests on top, then newest sequence number
-            list.sort((a, b) => {
-                const aUrgentPending = (a.priority === "urgent" && a.status === "pending") ? 1 : 0;
-                const bUrgentPending = (b.priority === "urgent" && b.status === "pending") ? 1 : 0;
-                if (bUrgentPending !== aUrgentPending) return bUrgentPending - aUrgentPending;
-                return (b.sequenceNumber || 0) - (a.sequenceNumber || 0) || (b.createdAtMs || 0) - (a.createdAtMs || 0);
-            });
-
             allRequests = list;
             renderControlRequests();
-        }
-
-        async function fetchAndSyncRequests() {
-            if (!isDbReady) return;
-            try {
-                const snap = await getDocs(getRequestsColRef());
-                const list = [];
-                snap.forEach(d => list.push({ id: d.id, ...d.data() }));
-                processIncomingRequestsList(list);
-            } catch (err) {
-                console.warn("Control poll sync warning:", err);
+            if (activeModalRequestId) {
+                const updatedReq = allRequests.find(r => r.id === activeModalRequestId);
+                if (updatedReq) openRequestDetailsModal(updatedReq);
             }
         }
 
         function startControlSync() {
             stopControlSync();
-            // Real-time snapshot listener
+            // Real-time event-driven Firestore listener: triggers immediately whenever a request arrives or changes in DB
             requestsUnsubscribe = onSnapshot(getRequestsColRef(), (snap) => {
                 const list = [];
                 snap.forEach(d => list.push({ id: d.id, ...d.data() }));
                 processIncomingRequestsList(list);
+            }, (err) => {
+                console.error("Control real-time sync error:", err);
+                showToast("تعذر مزامنة الطلبات من قاعدة البيانات", "error");
             });
-
-            // High-frequency 0.25s (250ms) refresh loop
-            controlPollInterval = setInterval(() => {
-                fetchAndSyncRequests();
-            }, 250);
         }
 
         document.querySelectorAll(".control-filter-btn").forEach(btn => {
             btn.addEventListener("click", () => {
                 activeStatusFilter = btn.dataset.statusFilter;
                 document.querySelectorAll(".control-filter-btn").forEach(b => {
-                    b.classList.remove("bg-indigo-600", "text-white");
-                    b.classList.add("bg-gray-100", "text-gray-700");
+                    b.className = "control-filter-btn px-4 py-2 rounded-xl bg-gray-100 text-gray-700 hover:bg-indigo-50 hover:text-indigo-700 text-xs sm:text-sm font-bold transition-all";
                 });
-                btn.classList.remove("bg-gray-100", "text-gray-700");
-                btn.classList.add("bg-indigo-600", "text-white");
+                btn.className = "control-filter-btn px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs sm:text-sm font-bold transition-all";
                 renderControlRequests();
             });
         });
 
-        $("controlSectionFilter").addEventListener("change", (e) => {
+        document.getElementById("controlSectionFilter").addEventListener("change", (e) => {
             activeSectionFilter = e.target.value;
             renderControlRequests();
         });
 
+        document.getElementById("toggleSoundBtn").addEventListener("click", () => {
+            isSoundEnabled = !isSoundEnabled;
+            const label = document.getElementById("soundStatusLabel");
+            const icon = document.getElementById("soundIcon");
+            const btn = document.getElementById("toggleSoundBtn");
+            if (isSoundEnabled) {
+                label.textContent = "Sound ON";
+                icon.textContent = "🔔";
+                btn.className = "flex-1 sm:flex-none px-3.5 py-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all";
+                playAlertBeep();
+            } else {
+                label.textContent = "Sound OFF";
+                icon.textContent = "🔕";
+                btn.className = "flex-1 sm:flex-none px-3.5 py-2.5 rounded-xl bg-gray-100 hover:bg-gray-200 text-gray-600 border border-gray-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition-all";
+            }
+        });
+
         function getStatusBadgeHtml(status) {
             if (status === "in_progress") {
-                return `<span class="px-3 py-1 rounded-full text-xs font-extrabold bg-blue-50 text-blue-700 border border-blue-200">In Progress</span>`;
+                return `<span class="px-3 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-xs font-extrabold">In Progress</span>`;
             }
             if (status === "completed") {
-                return `<span class="px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">Completed</span>`;
+                return `<span class="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-extrabold">Completed</span>`;
             }
-            return `<span class="px-3 py-1 rounded-full text-xs font-extrabold bg-amber-50 text-amber-700 border border-amber-200">Pending</span>`;
-        }
-
-        function isRequestToday(req) {
-            const todayKey = getRiyadhDateKey(new Date());
-            if (req.riyadhDateKey) {
-                return req.riyadhDateKey === todayKey;
-            }
-            if (req.createdAtMs) {
-                return getRiyadhDateKey(new Date(req.createdAtMs)) === todayKey;
-            }
-            return false;
+            return `<span class="px-3 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-xs font-extrabold">Pending</span>`;
         }
 
         function renderControlRequests() {
-            const todayKey = getRiyadhDateKey(new Date());
-
-            // Update counters
-            $("countAll").textContent = allRequests.length;
-            $("countPending").textContent = allRequests.filter(r => r.status === "pending").length;
-            $("countInProgress").textContent = allRequests.filter(r => r.status === "in_progress").length;
-            $("countCompleted").textContent = allRequests.filter(r => r.status === "completed").length;
+            const container = document.getElementById("controlRequestsList");
+            document.getElementById("countAll").textContent = allRequests.length;
+            document.getElementById("countPending").textContent = allRequests.filter(r => r.status === "pending").length;
+            document.getElementById("countInProgress").textContent = allRequests.filter(r => r.status === "in_progress").length;
+            document.getElementById("countCompleted").textContent = allRequests.filter(r => r.status === "completed").length;
 
             const filtered = allRequests.filter(req => {
                 const matchStatus = activeStatusFilter === "all" || req.status === activeStatusFilter;
-                const matchSection = activeSectionFilter === "ALL" || req.section === activeSectionFilter;
-                return matchStatus && matchSection;
+                const matchSec = activeSectionFilter === "ALL" || req.section === activeSectionFilter;
+                return matchStatus && matchSec;
             });
 
-            const container = $("controlRequestsList");
             if (filtered.length === 0) {
                 container.innerHTML = `
-                    <div class="bg-white rounded-3xl border border-gray-100 p-10 text-center text-gray-400">
-                        <p class="text-base font-bold text-gray-600">No requests found</p>
-                        <p class="text-xs mt-1">Incoming sterilization requests from C1–C9 will appear here immediately.</p>
+                    <div class="bg-white rounded-3xl border border-gray-100 p-10 text-center">
+                        <p class="text-sm font-bold text-gray-500">No sterilization requests match the selected filter.</p>
                     </div>
                 `;
                 return;
@@ -2008,354 +1814,291 @@
 
             container.innerHTML = "";
             filtered.forEach(req => {
-                const isNewToday = (req.riyadhDateKey ? req.riyadhDateKey === todayKey : isRequestToday(req));
+                const totalQty = (req.items || []).reduce((acc, it) => acc + (it.quantity || 1), 0);
                 const isUrgent = req.priority === "urgent";
-                const itemsSummary = (req.items || [])
-                    .map(it => `<span class="px-2.5 py-1 rounded-lg bg-gray-100 text-gray-800 text-xs font-bold" dir="ltr">${it.name} <span class="text-teal-700 font-black">×${it.quantity}</span></span>`)
-                    .join("");
+                const card = document.createElement("div");
+                card.className = `bg-white rounded-2xl border ${
+                    isUrgent && req.status !== "completed" ? "border-rose-300 shadow-sm" : "border-gray-200/80 shadow-2xs"
+                } p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:border-indigo-300 transition-all cursor-pointer fade-in`;
 
-                const row = document.createElement("div");
-                row.className = isUrgent && req.status !== "completed"
-                    ? "bg-rose-50/60 rounded-2xl shadow-sm hover:shadow-md border-2 border-rose-400 p-4 sm:px-6 transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-4 cursor-pointer"
-                    : "bg-white rounded-2xl shadow-xs hover:shadow-md border border-gray-200/80 hover:border-indigo-300 p-4 sm:px-6 transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-4 cursor-pointer";
-
-                let actionBtnHtml = "";
-                if (req.status === "pending") {
-                    actionBtnHtml = `<button type="button" data-action="in_progress" class="status-action-btn px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-2xs transition-all whitespace-nowrap">Start Sterilization</button>`;
-                } else if (req.status === "in_progress") {
-                    actionBtnHtml = `<button type="button" data-action="completed" class="status-action-btn px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-2xs transition-all whitespace-nowrap">Complete</button>`;
-                } else {
-                    actionBtnHtml = `<span class="text-xs font-bold text-emerald-600 px-3 py-1.5 bg-emerald-50 rounded-xl">Done ✓</span>`;
-                }
-
-                row.innerHTML = `
-                    <!-- Left: Seq # + Section + NEW + Staff Info -->
-                    <div class="flex items-center gap-3.5 min-w-[230px]">
-                        <div class="flex items-center gap-1.5 shrink-0" dir="ltr">
-                            <span class="px-3 py-1.5 rounded-xl bg-gray-900 text-white font-black text-sm">#${req.sequenceNumber || "-"}</span>
-                            <span class="px-3 py-1.5 rounded-xl bg-teal-600 text-white font-black text-sm">${req.section || "-"}</span>
-                        </div>
-                        <div>
-                            <div class="flex items-center gap-1.5 flex-wrap">
-                                <span class="font-extrabold text-sm text-gray-900">${req.requestedBy || "Staff"}</span>
-                                ${isUrgent ? `<span class="px-2 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black tracking-wider uppercase" dir="ltr">STAT</span>` : ""}
-                                ${isNewToday ? `<span class="px-2 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black tracking-wider uppercase animate-pulse" dir="ltr">NEW</span>` : ""}
-                            </div>
-                            <p class="text-[11px] font-medium text-gray-500 mt-0.5" dir="ltr">${req.riyadhTimeDisplay || ""}</p>
-                        </div>
-                    </div>
-
-                    <!-- Center: Instruments Badges -->
-                    <div class="flex-1 flex flex-wrap items-center gap-1.5">
-                        ${itemsSummary}
-                    </div>
-
-                    <!-- Right: Status Badge + Quick Action + Details -->
-                    <div class="flex items-center justify-between lg:justify-end gap-2.5 pt-2 lg:pt-0 border-t lg:border-t-0 border-gray-100">
+                card.innerHTML = `
+                    <div class="flex flex-wrap items-center gap-3" dir="ltr">
+                        <span class="px-3 py-1.5 rounded-xl bg-gray-900 text-white font-black text-sm">#${req.orderNumber || "-"}</span>
+                        <span class="px-3 py-1.5 rounded-xl bg-teal-600 text-white font-black text-sm">${req.section}</span>
+                        ${isUrgent ? `<span class="px-2.5 py-1 rounded-full bg-rose-600 text-white text-[11px] font-black uppercase">STAT / URGENT</span>` : ""}
                         ${getStatusBadgeHtml(req.status)}
-                        ${actionBtnHtml}
-                        <button type="button" class="open-details-btn px-3 py-2 rounded-xl bg-gray-100 hover:bg-indigo-50 text-gray-700 hover:text-indigo-700 font-bold text-xs transition-all">
-                            Details
-                        </button>
+                        <div class="text-xs sm:text-sm font-bold text-gray-800 ml-1">
+                            By: <span class="text-gray-900">${req.requestedBy || "Staff"}</span>
+                            <span class="text-gray-400 mx-1.5">•</span>
+                            <span class="text-teal-700">${(req.items || []).length} types (${totalQty} pcs)</span>
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-between lg:justify-end gap-3" dir="ltr">
+                        <span class="text-xs font-semibold text-gray-400">${formatRiyadhTime(req.createdAt || req.createdAtMs)}</span>
+                        <span class="px-3.5 py-2 rounded-xl bg-indigo-50 text-indigo-700 font-bold text-xs">View Details →</span>
                     </div>
                 `;
-
-                // Quick status button click (prevent opening modal)
-                const quickBtn = row.querySelector(".status-action-btn");
-                if (quickBtn) {
-                    quickBtn.addEventListener("click", async (e) => {
-                        e.stopPropagation();
-                        await updateRequestStatus(req.id, quickBtn.dataset.action);
-                    });
-                }
-
-                // Open full details modal on row or Details button click
-                row.addEventListener("click", () => openRequestDetailsModal(req));
-                container.appendChild(row);
+                card.addEventListener("click", () => openRequestDetailsModal(req));
+                container.appendChild(card);
             });
-
-            // Keep modal updated if currently open
-            if (activeModalRequestId && !$("requestDetailsModal").classList.contains("hidden")) {
-                const updatedReq = allRequests.find(r => r.id === activeModalRequestId);
-                if (updatedReq) openRequestDetailsModal(updatedReq);
-            }
-        }
-
-        async function updateRequestStatus(requestId, newStatus) {
-            if (!isDbReady) return;
-            try {
-                const reqRef = doc(getRequestsColRef(), requestId);
-                await updateDoc(reqRef, {
-                    status: newStatus,
-                    handledBy: currentUser?.name || "Operator",
-                    updatedAtRiyadh: formatRiyadhTime(new Date())
-                });
-                showToast(`Status updated to ${newStatus.replace("_", " ").toUpperCase()}`);
-            } catch (err) {
-                console.error("Update status error:", err);
-                showToast("Failed to update request status", "error");
-            }
         }
 
         function openRequestDetailsModal(req) {
             activeModalRequestId = req.id;
-            const isNewToday = isRequestToday(req);
-            const isUrgent = req.priority === "urgent";
+            const modal = document.getElementById("requestDetailsModal");
+            document.getElementById("detailModalNumber").textContent = `#${req.orderNumber || "-"}`;
+            document.getElementById("detailModalSection").textContent = req.section || "-";
+            document.getElementById("detailModalStatusBadge").innerHTML = getStatusBadgeHtml(req.status);
 
-            $("detailModalNumber").textContent = `#${req.sequenceNumber || "-"}`;
-            $("detailModalSection").textContent = req.section || "-";
-            $("detailModalUrgentBadge").classList.toggle("hidden", !isUrgent);
-            $("detailModalNewBadge").classList.toggle("hidden", !isNewToday);
-            $("detailModalStatusBadge").innerHTML = getStatusBadgeHtml(req.status);
-            $("detailModalRequestedBy").textContent = req.requestedBy || "Staff";
-            $("detailModalTime").textContent = req.riyadhTimeDisplay || "-";
+            const urgentBadge = document.getElementById("detailModalUrgentBadge");
+            if (req.priority === "urgent") urgentBadge.classList.remove("hidden");
+            else urgentBadge.classList.add("hidden");
 
+            document.getElementById("detailModalRequestedBy").textContent = req.requestedBy || "Staff";
+            document.getElementById("detailModalTime").textContent = formatRiyadhTime(req.createdAt || req.createdAtMs);
+
+            const handledRow = document.getElementById("detailModalHandledRow");
             if (req.handledBy) {
-                $("detailModalHandledRow").classList.remove("hidden");
-                $("detailModalHandledBy").textContent = `${req.handledBy} (${req.updatedAtRiyadh || ""})`;
+                handledRow.classList.remove("hidden");
+                document.getElementById("detailModalHandledBy").textContent = `${req.handledBy} (${formatRiyadhTime(req.updatedAt)})`;
             } else {
-                $("detailModalHandledRow").classList.add("hidden");
+                handledRow.classList.add("hidden");
             }
 
             const items = req.items || [];
-            const totalUnits = items.reduce((sum, i) => sum + (Number(i.quantity) || 0), 0);
-            $("detailModalTotalCount").textContent = `${items.length} Types • ${totalUnits} Units`;
+            const totalQty = items.reduce((sum, i) => sum + (i.quantity || 1), 0);
+            document.getElementById("detailModalTotalCount").textContent = `${items.length} Items (${totalQty} pcs)`;
 
-            const itemsList = $("detailModalItemsList");
-            itemsList.innerHTML = items.map((item, idx) => `
-                <div class="p-3.5 rounded-xl bg-white border border-gray-200 flex items-center justify-between">
-                    <div class="flex items-center gap-2.5" dir="ltr">
-                        <span class="w-6 h-6 rounded-lg bg-gray-100 text-gray-600 text-xs font-extrabold flex items-center justify-center">${idx + 1}</span>
-                        <span class="font-bold text-sm text-gray-900">${item.name}</span>
-                    </div>
-                    <span class="px-3 py-1 rounded-lg bg-teal-50 text-teal-700 border border-teal-200 font-black text-sm" dir="ltr">Qty: ${item.quantity}</span>
-                </div>
-            `).join("");
+            const listEl = document.getElementById("detailModalItemsList");
+            listEl.innerHTML = "";
+            items.forEach((it, idx) => {
+                const row = document.createElement("div");
+                row.dir = "ltr";
+                row.className = "flex items-center justify-between px-4 py-2.5 rounded-xl bg-gray-50 border border-gray-200/80 text-xs sm:text-sm";
+                row.innerHTML = `
+                    <span class="font-bold text-gray-800">${idx + 1}. ${it.name}</span>
+                    <span class="px-2.5 py-1 rounded-lg bg-teal-600 text-white font-black text-xs">x${it.quantity}</span>
+                `;
+                listEl.appendChild(row);
+            });
 
-            const actionsBox = $("detailModalActions");
-            actionsBox.innerHTML = "";
+            const actionsEl = document.getElementById("detailModalActions");
+            actionsEl.innerHTML = "";
 
-            if (req.status !== "pending") {
-                const btnPending = document.createElement("button");
-                btnPending.type = "button";
-                btnPending.className = "w-full sm:w-auto px-4 py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-800 font-bold text-xs sm:text-sm transition-all";
-                btnPending.textContent = "Set Pending";
-                btnPending.addEventListener("click", () => updateRequestStatus(req.id, "pending"));
-                actionsBox.appendChild(btnPending);
-            }
-
-            if (req.status !== "in_progress") {
-                const btnProgress = document.createElement("button");
-                btnProgress.type = "button";
-                btnProgress.className = "w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm shadow-sm transition-all";
-                btnProgress.textContent = "Start Sterilization (In Progress)";
-                btnProgress.addEventListener("click", () => updateRequestStatus(req.id, "in_progress"));
-                actionsBox.appendChild(btnProgress);
+            if (req.status === "pending") {
+                const startBtn = document.createElement("button");
+                startBtn.type = "button";
+                startBtn.className = "w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm transition-all";
+                startBtn.textContent = "Accept & Start (In Progress)";
+                startBtn.addEventListener("click", () => updateRequestStatus(req.id, "in_progress"));
+                actionsEl.appendChild(startBtn);
             }
 
             if (req.status !== "completed") {
-                const btnComplete = document.createElement("button");
-                btnComplete.type = "button";
-                btnComplete.className = "w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm shadow-sm transition-all";
-                btnComplete.textContent = "Mark as Completed";
-                btnComplete.addEventListener("click", () => updateRequestStatus(req.id, "completed"));
-                actionsBox.appendChild(btnComplete);
+                const completeBtn = document.createElement("button");
+                completeBtn.type = "button";
+                completeBtn.className = "w-full sm:w-auto px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm transition-all";
+                completeBtn.textContent = "Mark as Completed ✓";
+                completeBtn.addEventListener("click", () => updateRequestStatus(req.id, "completed"));
+                actionsEl.appendChild(completeBtn);
             }
 
-            $("requestDetailsModal").classList.remove("hidden");
-            $("requestDetailsModal").classList.add("flex");
+            modal.classList.remove("hidden");
+            modal.classList.add("flex");
         }
 
-        // Print Sterilization Ticket for Active Request in Modal
-        $("printTicketBtn").addEventListener("click", () => {
-            if (!activeModalRequestId) return;
+        async function updateRequestStatus(reqId, newStatus) {
+            try {
+                await updateDoc(doc(getRequestsColRef(), reqId), {
+                    status: newStatus,
+                    handledBy: currentUser?.name || "Control Operator",
+                    updatedAt: serverTimestamp()
+                });
+                showToast(`Request updated to ${newStatus.replace("_", " ")}`, "success");
+            } catch (err) {
+                console.error("Update status error:", err);
+                showToast("Failed to update request status.", "error");
+            }
+        }
+
+        document.getElementById("closeRequestDetailsBtn").addEventListener("click", () => {
+            activeModalRequestId = null;
+            const modal = document.getElementById("requestDetailsModal");
+            modal.classList.add("hidden");
+            modal.classList.remove("flex");
+        });
+
+        document.getElementById("printTicketBtn").addEventListener("click", () => {
             const req = allRequests.find(r => r.id === activeModalRequestId);
             if (!req) return;
-
-            const printArea = $("printTicketArea");
-            const itemsRows = (req.items || []).map((item, idx) => `
-                <tr>
-                    <td style="border:1px solid #ccc;padding:6px;text-align:center;">${idx + 1}</td>
-                    <td style="border:1px solid #ccc;padding:6px;font-weight:bold;">${item.name}</td>
-                    <td style="border:1px solid #ccc;padding:6px;text-align:center;font-weight:bold;">${item.quantity}</td>
-                </tr>
-            `).join("");
-
+            const printArea = document.getElementById("printTicketArea");
+            const itemsHtml = (req.items || []).map(i => `<tr><td style="padding:4px 0;border-bottom:1px dashed #ccc;">${i.name}</td><td style="text-align:right;font-weight:bold;border-bottom:1px dashed #ccc;">x${i.quantity}</td></tr>`).join("");
             printArea.innerHTML = `
-                <div style="max-width:380px;margin:0 auto;border:2px solid #000;border-radius:12px;padding:16px;font-family:Arial,sans-serif;" dir="ltr">
-                    <div style="text-align:center;border-bottom:2px dashed #000;padding-bottom:10px;margin-bottom:12px;">
-                        <h2 style="margin:0;font-size:18px;font-weight:900;">CSSD STERILIZATION TICKET</h2>
-                        <p style="margin:4px 0 0;font-size:22px;font-weight:900;">#${req.sequenceNumber || "-"} — SECTION ${req.section || "-"}</p>
-                        ${req.priority === "urgent" ? `<p style="margin:6px 0 0;background:#000;color:#fff;padding:3px 8px;display:inline-block;font-weight:900;font-size:12px;">*** STAT / URGENT ***</p>` : ""}
-                    </div>
-                    <div style="font-size:12px;margin-bottom:12px;line-height:1.6;">
-                        <div><strong>Requested By:</strong> ${req.requestedBy || "Staff"}</div>
-                        <div><strong>Time (Riyadh):</strong> ${req.riyadhTimeDisplay || "-"}</div>
-                        <div><strong>Status:</strong> ${(req.status || "pending").toUpperCase()}</div>
-                        ${req.handledBy ? `<div><strong>Operator:</strong> ${req.handledBy}</div>` : ""}
-                    </div>
-                    <table style="width:100%;border-collapse:collapse;font-size:12px;margin-bottom:12px;">
-                        <thead>
-                            <tr style="background:#f3f4f6;">
-                                <th style="border:1px solid #ccc;padding:6px;">#</th>
-                                <th style="border:1px solid #ccc;padding:6px;text-align:left;">Instrument</th>
-                                <th style="border:1px solid #ccc;padding:6px;">Qty</th>
-                            </tr>
-                        </thead>
-                        <tbody>${itemsRows}</tbody>
+                <div style="font-family:monospace;max-width:340px;margin:0 auto;">
+                    <h2 style="margin:0 0 6px 0;text-align:center;">CSSD STERILIZATION TICKET</h2>
+                    <p style="margin:2px 0;"><strong>Order #:</strong> ${req.orderNumber}</p>
+                    <p style="margin:2px 0;"><strong>Section:</strong> ${req.section}</p>
+                    <p style="margin:2px 0;"><strong>Priority:</strong> ${(req.priority || "normal").toUpperCase()}</p>
+                    <p style="margin:2px 0;"><strong>Staff:</strong> ${req.requestedBy}</p>
+                    <p style="margin:2px 0 10px 0;"><strong>Time:</strong> ${formatRiyadhTime(req.createdAt || req.createdAtMs)}</p>
+                    <table style="width:100%;border-collapse:collapse;font-size:12px;">
+                        <thead><tr><th style="text-align:left;border-bottom:1px solid #000;">Instrument</th><th style="text-align:right;border-bottom:1px solid #000;">Qty</th></tr></thead>
+                        <tbody>${itemsHtml}</tbody>
                     </table>
-                    <div style="text-align:center;font-size:11px;border-top:1px dashed #000;padding-top:8px;">
-                        Sterilization Requests Program • CSSD
-                    </div>
                 </div>
             `;
             window.print();
         });
 
-        $("closeRequestDetailsBtn").addEventListener("click", () => {
-            activeModalRequestId = null;
-            $("requestDetailsModal").classList.add("hidden");
-            $("requestDetailsModal").classList.remove("flex");
-        });
-
-        $("requestDetailsModal").addEventListener("click", (e) => {
-            if (e.target === $("requestDetailsModal")) {
-                activeModalRequestId = null;
-                $("requestDetailsModal").classList.add("hidden");
-                $("requestDetailsModal").classList.remove("flex");
+        // ==================== CSV / EXCEL EXPORT ====================
+        async function exportRequestsToCsv() {
+            try {
+                let list = allRequests;
+                if (!list || list.length === 0) {
+                    const snap = await getDocs(getRequestsColRef());
+                    list = [];
+                    snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+                }
+                if (list.length === 0) {
+                    showToast("No requests available to export.", "info");
+                    return;
+                }
+                const headers = ["Order Number", "Section", "Priority", "Status", "Requested By", "Handled By", "Time", "Instruments"];
+                const rows = list.map(r => {
+                    const itemsSummary = (r.items || []).map(i => `${i.name} (x${i.quantity})`).join(" | ");
+                    return [
+                        r.orderNumber || "",
+                        r.section || "",
+                        r.priority || "normal",
+                        r.status || "pending",
+                        `"${(r.requestedBy || "").replace(/"/g, '""')}"`,
+                        `"${(r.handledBy || "").replace(/"/g, '""')}"`,
+                        `"${formatRiyadhTime(r.createdAt || r.createdAtMs)}"`,
+                        `"${itemsSummary.replace(/"/g, '""')}"`
+                    ].join(",");
+                });
+                const csvContent = "\uFEFF" + [headers.join(","), ...rows].join("\n");
+                const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `Sterilization_Requests_${new Date().toISOString().slice(0, 10)}.csv`;
+                a.click();
+                URL.revokeObjectURL(url);
+                showToast("Excel report downloaded!", "success");
+            } catch (err) {
+                console.error("CSV export error:", err);
+                showToast("Failed to export report.", "error");
             }
-        });
-
-        // ==================== ADMIN PANEL (DATABASE-DRIVEN) ====================
-        function openAdminPanel() {
-            if (currentUser?.pin) {
-                $("adminBadgePinDisplay").textContent = `PIN: ${currentUser.pin}`;
-            }
-            switchView("adminPanelView");
-            renderAdminInstrumentsList();
-            loadAdminUsers();
         }
 
-        $("tabInstrumentsBtn").addEventListener("click", () => {
-            $("adminInstrumentsTab").classList.remove("hidden");
-            $("adminUsersTab").classList.add("hidden");
-            $("tabInstrumentsBtn").className = "flex-1 sm:flex-none px-6 py-3 rounded-2xl bg-amber-500 text-white font-bold text-sm shadow-sm transition-all";
-            $("tabUsersBtn").className = "flex-1 sm:flex-none px-6 py-3 rounded-2xl bg-white text-gray-600 hover:bg-gray-50 border border-gray-200 font-bold text-sm transition-all";
+        document.getElementById("controlExportCsvBtn").addEventListener("click", exportRequestsToCsv);
+        document.getElementById("adminExportCsvBtn").addEventListener("click", exportRequestsToCsv);
+
+        // ==================== ADMIN PANEL (INSTRUMENTS & USERS/PINS) ====================
+        document.getElementById("tabInstrumentsBtn").addEventListener("click", () => {
+            document.getElementById("tabInstrumentsBtn").className = "flex-1 sm:flex-none px-6 py-3 rounded-2xl bg-amber-500 text-white font-bold text-sm shadow-sm transition-all";
+            document.getElementById("tabUsersBtn").className = "flex-1 sm:flex-none px-6 py-3 rounded-2xl bg-white text-gray-600 hover:bg-gray-50 border border-gray-200 font-bold text-sm transition-all";
+            document.getElementById("adminInstrumentsTab").classList.remove("hidden");
+            document.getElementById("adminUsersTab").classList.add("hidden");
+            renderAdminInstruments();
         });
 
-        $("tabUsersBtn").addEventListener("click", () => {
-            $("adminUsersTab").classList.remove("hidden");
-            $("adminInstrumentsTab").classList.add("hidden");
-            $("tabUsersBtn").className = "flex-1 sm:flex-none px-6 py-3 rounded-2xl bg-amber-500 text-white font-bold text-sm shadow-sm transition-all";
-            $("tabInstrumentsBtn").className = "flex-1 sm:flex-none px-6 py-3 rounded-2xl bg-white text-gray-600 hover:bg-gray-50 border border-gray-200 font-bold text-sm transition-all";
+        document.getElementById("tabUsersBtn").addEventListener("click", () => {
+            document.getElementById("tabUsersBtn").className = "flex-1 sm:flex-none px-6 py-3 rounded-2xl bg-amber-500 text-white font-bold text-sm shadow-sm transition-all";
+            document.getElementById("tabInstrumentsBtn").className = "flex-1 sm:flex-none px-6 py-3 rounded-2xl bg-white text-gray-600 hover:bg-gray-50 border border-gray-200 font-bold text-sm transition-all";
+            document.getElementById("adminUsersTab").classList.remove("hidden");
+            document.getElementById("adminInstrumentsTab").classList.add("hidden");
             loadAdminUsers();
         });
 
-        $("adminSectionSelect").addEventListener("change", renderAdminInstrumentsList);
+        document.getElementById("adminSectionSelect").addEventListener("change", renderAdminInstruments);
 
-        function renderAdminInstrumentsList() {
-            const sec = $("adminSectionSelect").value;
-            const list = instrumentsMap[sec] || [];
-            const container = $("adminInstrumentsList");
+        function renderAdminInstruments() {
+            const sec = document.getElementById("adminSectionSelect").value;
+            const container = document.getElementById("adminInstrumentsList");
+            const items = instrumentsMap[sec] || [];
 
-            if (list.length === 0) {
-                container.innerHTML = `<p class="text-sm text-gray-400 text-center py-6 bg-gray-50 rounded-2xl border border-dashed border-gray-200">No instruments in ${sec} yet. Add one above.</p>`;
+            if (items.length === 0) {
+                container.innerHTML = `<p class="text-center py-8 text-sm text-gray-400 font-semibold">No instruments in ${sec}.</p>`;
                 return;
             }
 
             container.innerHTML = "";
-            list.forEach((name, index) => {
+            items.forEach((name, idx) => {
                 const row = document.createElement("div");
-                row.className = "p-3.5 rounded-xl bg-gray-50 border border-gray-200/80 flex items-center justify-between gap-3";
+                row.dir = "ltr";
+                row.className = "flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-gray-50 border border-gray-200/80";
                 row.innerHTML = `
-                    <span class="font-bold text-sm text-gray-800" dir="ltr">${index + 1}. ${name}</span>
-                    <button type="button" class="del-inst-btn px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white font-bold text-xs transition-all">Delete</button>
+                    <span class="text-xs sm:text-sm font-bold text-gray-800">${idx + 1}. ${name}</span>
+                    <button type="button" class="del-inst-btn px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white text-xs font-bold transition-all">Delete</button>
                 `;
                 row.querySelector(".del-inst-btn").addEventListener("click", async () => {
-                    const updated = list.filter((_, i) => i !== index);
+                    const updated = items.filter((_, i) => i !== idx);
+                    await setDoc(getInstrumentsDocRef(sec), { items: updated });
                     instrumentsMap[sec] = updated;
-                    await saveAdminInstruments();
+                    renderAdminInstruments();
+                    showToast("Instrument deleted.", "info");
                 });
                 container.appendChild(row);
             });
         }
 
-        async function saveAdminInstruments() {
-            if (!db) return;
-            try {
-                await setDoc(getInstrumentsDocRef(), instrumentsMap, { merge: true });
-                renderAdminInstrumentsList();
-                showToast("تم حفظ الأدوات في قاعدة البيانات بنجاح");
-            } catch (err) {
-                console.error("Save instruments error:", err);
-                const msg = err?.code === "permission-denied"
-                    ? "مرفوض من قاعدة البيانات! اضغط Publish في Rules داخل Firebase"
-                    : "فشل حفظ الأدوات في قاعدة البيانات: " + (err?.message || "");
-                showToast(msg, "error");
-            }
-        }
-
-        $("addInstrumentForm").addEventListener("submit", async (e) => {
+        document.getElementById("addInstrumentForm").addEventListener("submit", async (e) => {
             e.preventDefault();
-            const input = $("newInstrumentInput");
-            const val = input.value.trim();
-            if (!val) return;
-            const sec = $("adminSectionSelect").value;
-            if (!instrumentsMap[sec]) instrumentsMap[sec] = [];
-            instrumentsMap[sec].push(val);
+            const sec = document.getElementById("adminSectionSelect").value;
+            const input = document.getElementById("newInstrumentInput");
+            const cleanName = input.value.trim().replace(/^\d+[\.\-\)]\s*/, "");
+            if (!cleanName) return;
+
+            const updated = [...(instrumentsMap[sec] || []), cleanName];
+            await setDoc(getInstrumentsDocRef(sec), { items: updated });
+            instrumentsMap[sec] = updated;
             input.value = "";
-            await saveAdminInstruments();
+            renderAdminInstruments();
+            showToast(`Added "${cleanName}" to ${sec}`, "success");
         });
 
-        // Manage Users
         async function loadAdminUsers() {
-            if (!isDbReady) return;
-            const container = $("adminUsersList");
+            const container = document.getElementById("adminUsersList");
+            container.innerHTML = `<p class="text-xs text-gray-400 py-4 text-center">Loading users...</p>`;
             try {
                 const snap = await getDocs(getUsersColRef());
-                const users = [];
-                snap.forEach(d => users.push({ id: d.id, ...d.data() }));
-                const adminCount = users.filter(u => u.role === "admin").length;
-
-                if (users.length === 0) {
-                    container.innerHTML = `<p class="text-sm text-gray-400 text-center py-6">No users registered.</p>`;
-                    return;
-                }
-
                 container.innerHTML = "";
-                users.forEach(u => {
-                    const roleLabel = u.role === "admin" ? "Admin" : u.role === "special" ? "Control (Special)" : "Request (C1-C9)";
-                    const canDelete = !(u.role === "admin" && adminCount <= 1);
+                snap.forEach(d => {
+                    const u = { id: d.id, ...d.data() };
+                    const roleBadge = u.role === "admin"
+                        ? `<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">Admin</span>`
+                        : u.role === "special"
+                            ? `<span class="px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-xs font-bold">Control</span>`
+                            : `<span class="px-2.5 py-0.5 rounded-full bg-teal-100 text-teal-800 text-xs font-bold">Request</span>`;
+
                     const row = document.createElement("div");
-                    row.className = "p-4 rounded-2xl bg-gray-50 border border-gray-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3";
+                    row.className = "flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3.5 rounded-xl bg-gray-50 border border-gray-200/80";
                     row.innerHTML = `
-                        <div>
-                            <div class="flex items-center gap-2">
-                                <span class="font-extrabold text-sm text-gray-900">${u.name}</span>
-                                <span class="px-2.5 py-0.5 rounded-lg bg-white border border-gray-200 font-mono text-xs font-bold text-teal-700" dir="ltr">PIN: ${u.pin}</span>
-                                <span class="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-bold">${roleLabel}</span>
-                            </div>
+                        <div class="flex items-center gap-3">
+                            <span class="font-extrabold text-sm text-gray-900">${u.name}</span>
+                            <span class="px-2.5 py-1 rounded-lg bg-white border border-gray-200 font-mono font-bold text-xs text-gray-700" dir="ltr">PIN: ${u.pin}</span>
+                            ${roleBadge}
                         </div>
                         <div class="flex items-center gap-2">
                             <button type="button" class="edit-user-btn px-3 py-1.5 rounded-lg bg-white hover:bg-amber-50 border border-gray-200 text-amber-700 font-bold text-xs transition-all">Edit</button>
-                            ${canDelete ? `<button type="button" class="del-user-btn px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white font-bold text-xs transition-all">Delete</button>` : ""}
+                            <button type="button" class="del-user-btn px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-600 hover:text-white font-bold text-xs transition-all">Delete</button>
                         </div>
                     `;
                     row.querySelector(".edit-user-btn").addEventListener("click", () => {
-                        $("editUserDocId").value = u.id;
-                        $("userNameInput").value = u.name;
-                        $("userPinInput").value = u.pin;
-                        $("userRoleInput").value = u.role;
-                        $("cancelEditUserBtn").classList.remove("hidden");
+                        document.getElementById("editUserDocId").value = u.id;
+                        document.getElementById("userNameInput").value = u.name;
+                        document.getElementById("userPinInput").value = u.pin;
+                        document.getElementById("userRoleInput").value = u.role;
+                        document.getElementById("saveUserBtn").textContent = "Update User";
+                        document.getElementById("cancelEditUserBtn").classList.remove("hidden");
                     });
-                    const delBtn = row.querySelector(".del-user-btn");
-                    if (delBtn) {
-                        delBtn.addEventListener("click", async () => {
-                            await deleteDoc(doc(getUsersColRef(), u.id));
-                            showToast("User deleted");
-                            loadAdminUsers();
-                        });
-                    }
+                    row.querySelector(".del-user-btn").addEventListener("click", async () => {
+                        await deleteDoc(doc(getUsersColRef(), u.id));
+                        showToast("User deleted.", "info");
+                        loadAdminUsers();
+                    });
                     container.appendChild(row);
                 });
             } catch (err) {
@@ -2363,69 +2106,69 @@
             }
         }
 
-        $("cancelEditUserBtn").addEventListener("click", () => {
-            $("editUserDocId").value = "";
-            $("saveUserForm").reset();
-            $("cancelEditUserBtn").classList.add("hidden");
+        document.getElementById("cancelEditUserBtn").addEventListener("click", () => {
+            document.getElementById("editUserDocId").value = "";
+            document.getElementById("saveUserForm").reset();
+            document.getElementById("saveUserBtn").textContent = "Save User";
+            document.getElementById("cancelEditUserBtn").classList.add("hidden");
         });
 
-        $("saveUserForm").addEventListener("submit", async (e) => {
+        document.getElementById("saveUserForm").addEventListener("submit", async (e) => {
             e.preventDefault();
-            if (!db) return;
-            const docId = $("editUserDocId").value.trim();
-            const name = $("userNameInput").value.trim();
-            const pin = $("userPinInput").value.trim();
-            const role = $("userRoleInput").value;
+            const docId = document.getElementById("editUserDocId").value;
+            const name = document.getElementById("userNameInput").value.trim();
+            const pin = document.getElementById("userPinInput").value.trim();
+            const role = document.getElementById("userRoleInput").value;
 
             if (!/^\d{4}$/.test(pin)) {
-                showToast("PIN must be exactly 4 digits", "error");
+                showToast("PIN must be exactly 4 digits.", "error");
                 return;
             }
 
             try {
-                // Prevent duplicate PINs
-                const dupQuery = query(getUsersColRef(), where("pin", "==", pin));
-                const dupSnap = await getDocs(dupQuery);
-                let isDuplicate = false;
-                dupSnap.forEach(d => {
-                    if (d.id !== docId) isDuplicate = true;
-                });
-                if (isDuplicate) {
-                    showToast("هذا الرمز السري مستخدم لموظف آخر بالفعل!", "error");
-                    return;
-                }
-
                 if (docId) {
                     await updateDoc(doc(getUsersColRef(), docId), { name, pin, role });
-                    if (currentUser && currentUser.id === docId) {
-                        currentUser.name = name;
-                        currentUser.pin = pin;
-                        currentUser.role = role;
-                        $("adminBadgePinDisplay").textContent = `PIN: ${pin}`;
-                    }
-                    showToast("تم تحديث بيانات الموظف في قاعدة البيانات");
+                    showToast("User & PIN updated in database!", "success");
                 } else {
                     await addDoc(getUsersColRef(), { name, pin, role, createdAt: serverTimestamp() });
-                    showToast("تم تسجيل الموظف في قاعدة البيانات بنجاح");
+                    showToast("New user added to database!", "success");
                 }
-                $("editUserDocId").value = "";
-                $("saveUserForm").reset();
-                $("cancelEditUserBtn").classList.add("hidden");
+                document.getElementById("editUserDocId").value = "";
+                document.getElementById("saveUserForm").reset();
+                document.getElementById("saveUserBtn").textContent = "Save User";
+                document.getElementById("cancelEditUserBtn").classList.add("hidden");
                 loadAdminUsers();
             } catch (err) {
                 console.error("Save user error:", err);
-                const msg = err?.code === "permission-denied"
-                    ? "مرفوض من قاعدة البيانات! اضغط Publish في Rules داخل Firebase"
-                    : "فشل تسجيل الموظف في قاعدة البيانات: " + (err?.message || "");
-                showToast(msg, "error");
+                showToast("Failed to save user.", "error");
             }
         });
 
-        // Boot Application
-        window.addEventListener("DOMContentLoaded", () => {
-            startRiyadhClock();
-            initFirebase();
-        });
+        // ==================== INITIALIZE FIREBASE & AUTH ====================
+        async function initApp() {
+            const statusText = document.getElementById("dbStatusText");
+            try {
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = initializeFirestore(app, { experimentalForceLongPolling: true });
+
+                await signInAnonymously(auth);
+                await seedDatabaseDefaults();
+                listenToInstrumentsChanges();
+
+                isDbReady = true;
+                if (statusText) {
+                    statusText.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> Database Connected`;
+                }
+            } catch (err) {
+                console.error("Firebase init error:", err);
+                if (statusText) {
+                    statusText.innerHTML = `<span class="w-2 h-2 rounded-full bg-rose-500"></span> Connection Error`;
+                }
+            }
+        }
+
+        initApp();
     </script>
 </body>
 </html>
